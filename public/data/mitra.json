@@ -1,0 +1,1997 @@
+{
+  "meta": {
+    "sourceFile": "DATA_MITRA.xlsx",
+    "sheetName": "DATA MITRA",
+    "extractedAt": "2026-12-25T00:30:17Z",
+    "total": 59,
+    "activeCount": 57,
+    "nonActiveCount": 2,
+    "areas": [
+      "Banten",
+      "DKI Jakarta",
+      "Gorontalo",
+      "Jawa Barat",
+      "Jawa Timur",
+      "Maluku",
+      "Maluku Utara",
+      "Papua",
+      "Sulawesi Selatan",
+      "Sulawesi Tengah",
+      "Sulawesi Tenggara",
+      "Sulawesi Utara"
+    ],
+    "contractBatches": [
+      "OSP_FO - 2021",
+      "OSP_FO - 2022",
+      "OSP_FO - 2025"
+    ]
+  },
+  "items": [
+    {
+      "id": 1,
+      "nama": "PT. FORMAT BERSAMA",
+      "pimpinan": "DW",
+      "jabatan": "DIREKTUR",
+      "alamat": "JL. DR. J. LEIMENA NO. 85 B MAKASSAR",
+      "area": "Sulawesi Selatan",
+      "kota": "Makassar",
+      "kontrak": "00547/HK.810/TA-370000/12-2021",
+      "tanggalKontrak": "1 Desember 2021",
+      "tahunKontrak": "2021",
+      "jenisKontrak": "OSP_FO",
+      "batchKontrak": "OSP_FO - 2021",
+      "amandemen": [
+        {
+          "ke": 1,
+          "nomor": "21366/HK.820/TA-370000/05-2023",
+          "tanggal": "31 Mei 2023"
+        },
+        {
+          "ke": 2,
+          "nomor": "21302/HK.820/TA-370000/05-2023",
+          "tanggal": "31 Juni 2023"
+        },
+        {
+          "ke": 3,
+          "nomor": "21303/HK.820/TA-370000/07-2023",
+          "tanggal": "31 Juli 2023"
+        },
+        {
+          "ke": 4,
+          "nomor": "21304/HK.820/TA-370000/08-2023",
+          "tanggal": "31 Agustus 2023"
+        },
+        {
+          "ke": 5,
+          "nomor": "21305/HK.820/TA-370000/09-2023",
+          "tanggal": "31 September 2023"
+        },
+        {
+          "ke": 6,
+          "nomor": "12345/HK.820/TA-630000/10-2023",
+          "tanggal": "31 Oktober 2023"
+        },
+        {
+          "ke": 7,
+          "nomor": "67890/HK.820/TA-630000/11-2023",
+          "tanggal": "31 November 2023"
+        },
+        {
+          "ke": 8,
+          "nomor": "11223/HK.820/TA-630000/12-2023",
+          "tanggal": "31 Desember 2023"
+        },
+        {
+          "ke": 9,
+          "nomor": "34455/HK.820/TA-630000/01-2024",
+          "tanggal": "01 Januari 2024"
+        },
+        {
+          "ke": 10,
+          "nomor": "66778/HK.820/TA-630000/02-2024",
+          "tanggal": "01 Februari 2024"
+        }
+      ],
+      "klasifikasiSbujk": null,
+      "masaAkhirSbujk": null,
+      "status": "Active"
+    },
+    {
+      "id": 2,
+      "nama": "PT. ABDI SIPORIO SEJAHTERA",
+      "pimpinan": null,
+      "jabatan": null,
+      "alamat": "Jl. Moh Thamrin No. 69, Kel. Besusu Timur, Kec. Palu Timur, Kota Palu, Prov. Sulawesi Tenggara",
+      "area": "Sulawesi Tenggara",
+      "kota": "Kota Palu",
+      "kontrak": "00544/HK.810/TA-370000/11-2021",
+      "tanggalKontrak": "01 November 2021",
+      "tahunKontrak": "2021",
+      "jenisKontrak": "OSP_FO",
+      "batchKontrak": "OSP_FO - 2021",
+      "amandemen": [
+        {
+          "ke": 1,
+          "nomor": "21032/HK.820/TA-370000/05-2023",
+          "tanggal": "31 Mei 2023"
+        }
+      ],
+      "klasifikasiSbujk": null,
+      "masaAkhirSbujk": null,
+      "status": "Active"
+    },
+    {
+      "id": 3,
+      "nama": "PT. AKSES KARYA MANDIRI",
+      "pimpinan": null,
+      "jabatan": null,
+      "alamat": "Lingkungan VII, Kel. Tingkulu, Kec. Wanea, Kota Manado, Prop. Sulawesi Utara",
+      "area": "Sulawesi Utara",
+      "kota": "Kota Manado",
+      "kontrak": "00555/HK.810/TA-370000/11-2021",
+      "tanggalKontrak": "01 November 2021",
+      "tahunKontrak": "2021",
+      "jenisKontrak": "OSP_FO",
+      "batchKontrak": "OSP_FO - 2021",
+      "amandemen": [
+        {
+          "ke": 1,
+          "nomor": "21043/HK.820/TA-370000/05-2023",
+          "tanggal": "31 Mei 2023"
+        }
+      ],
+      "klasifikasiSbujk": null,
+      "masaAkhirSbujk": null,
+      "status": "Active"
+    },
+    {
+      "id": 4,
+      "nama": "PT. ANSIKA JITAMA TEKNIK",
+      "pimpinan": null,
+      "jabatan": null,
+      "alamat": "Tamangapa 3 Komp Pesona Prima Griya Ruko No. 11, Kel. Bangkala, Kec. Manggala, Kota Makassar, Prov. Sulawesi Selatan",
+      "area": "Sulawesi Selatan",
+      "kota": "Kota Makassar",
+      "kontrak": "00564/HK.810/TA-370000/11-2021",
+      "tanggalKontrak": "01 November 2021",
+      "tahunKontrak": "2021",
+      "jenisKontrak": "OSP_FO",
+      "batchKontrak": "OSP_FO - 2021",
+      "amandemen": [
+        {
+          "ke": 1,
+          "nomor": "21056/HK.820/TA-370000/05-2023",
+          "tanggal": "31 Mei 2023"
+        }
+      ],
+      "klasifikasiSbujk": null,
+      "masaAkhirSbujk": null,
+      "status": "Active"
+    },
+    {
+      "id": 5,
+      "nama": "PT. ANUGERAH BERKAH BERSAMA NUSANTARA",
+      "pimpinan": null,
+      "jabatan": null,
+      "alamat": "Jl. Sukaria 9 No.14, Kel. Tamamaung, Kec. Panakkukang, Kota. Makassar, Prop. Sulawesi Selatan",
+      "area": "Sulawesi Selatan",
+      "kota": "Kota. Makassar",
+      "kontrak": "00565/HK.810/TA-370000/11-2021",
+      "tanggalKontrak": "01 November 2021",
+      "tahunKontrak": "2021",
+      "jenisKontrak": "OSP_FO",
+      "batchKontrak": "OSP_FO - 2021",
+      "amandemen": [
+        {
+          "ke": 1,
+          "nomor": "21057/HK.820/TA-370000/05-2023",
+          "tanggal": "31 Mei 2023"
+        }
+      ],
+      "klasifikasiSbujk": null,
+      "masaAkhirSbujk": null,
+      "status": "Active"
+    },
+    {
+      "id": 6,
+      "nama": "PT. ANUGERAH RAHMA JAYA",
+      "pimpinan": null,
+      "jabatan": null,
+      "alamat": "Jl. Kebun Cengkeh No.10, Kel. Batu Merah, Kec. Sirimau, Kota Ambon, Prov. Maluku",
+      "area": "Maluku",
+      "kota": "Kota Ambon",
+      "kontrak": "00567/HK.810/TA-370000/11-2021",
+      "tanggalKontrak": "01 November 2021",
+      "tahunKontrak": "2021",
+      "jenisKontrak": "OSP_FO",
+      "batchKontrak": "OSP_FO - 2021",
+      "amandemen": [
+        {
+          "ke": 1,
+          "nomor": "00949/HK.820/TA-370000/03-2022",
+          "tanggal": "02 Maret 2022"
+        },
+        {
+          "ke": 2,
+          "nomor": "07048/HK.820/TA-370000/05-2023",
+          "tanggal": "10 Mei 2023"
+        },
+        {
+          "ke": 3,
+          "nomor": "21387/HK.820/TA-370000/05-2023",
+          "tanggal": "31 Mei 2023"
+        }
+      ],
+      "klasifikasiSbujk": null,
+      "masaAkhirSbujk": null,
+      "status": "Active"
+    },
+    {
+      "id": 7,
+      "nama": "PT. ANUTAPURA",
+      "pimpinan": null,
+      "jabatan": null,
+      "alamat": "Jl. KH. A. Dahlan No. 3, Kota Palu, Sulawesi Tengah",
+      "area": "Sulawesi Tengah",
+      "kota": "Kota Palu",
+      "kontrak": "00571/HK.810/TA-370000/11-2021",
+      "tanggalKontrak": "01 November 2021",
+      "tahunKontrak": "2021",
+      "jenisKontrak": "OSP_FO",
+      "batchKontrak": "OSP_FO - 2021",
+      "amandemen": [
+        {
+          "ke": 1,
+          "nomor": "21063/HK.820/TA-370000/05-2023",
+          "tanggal": "31 Mei 2023"
+        }
+      ],
+      "klasifikasiSbujk": null,
+      "masaAkhirSbujk": null,
+      "status": "Active"
+    },
+    {
+      "id": 8,
+      "nama": "PT. APPATUNRU CHANDRA ERLANGGA",
+      "pimpinan": null,
+      "jabatan": null,
+      "alamat": "The City Tower level 12 unit 1N, Jl. MH Thamrin No. 81, Kel. Menteng, Kec. Menteng, Kota Adm. Jakarta Pusat, Prop. DKI Jakarta",
+      "area": "DKI Jakarta",
+      "kota": "Kota Adm. Jakarta Pusat",
+      "kontrak": "00572/HK.810/TA-370000/11-2021",
+      "tanggalKontrak": "01 November 2021",
+      "tahunKontrak": "2021",
+      "jenisKontrak": "OSP_FO",
+      "batchKontrak": "OSP_FO - 2021",
+      "amandemen": [
+        {
+          "ke": 1,
+          "nomor": "21064/HK.820/TA-370000/05-2023",
+          "tanggal": "31 Mei 2023"
+        }
+      ],
+      "klasifikasiSbujk": null,
+      "masaAkhirSbujk": null,
+      "status": "Active"
+    },
+    {
+      "id": 9,
+      "nama": "PT. ARIMANRAYA ASRI",
+      "pimpinan": "ASMAWATI, SE",
+      "jabatan": "DIREKTUR UTAMA",
+      "alamat": "Jl. Gatot Subroto V No 5 Rt 04/ Rw 02 , Kel. Ujung Pandang Baru , Kec. Tallo, Kota Makassar, Prov. Sulawesi Selatan",
+      "area": "Sulawesi Selatan",
+      "kota": "Kota Makassar",
+      "kontrak": "06779/HK.810/TA-370000/01-2022",
+      "tanggalKontrak": "10 Januari 2022",
+      "tahunKontrak": "2022",
+      "jenisKontrak": "OSP_FO",
+      "batchKontrak": "OSP_FO - 2022",
+      "amandemen": [
+        {
+          "ke": 1,
+          "nomor": "21068/HK.820/TA-370000/05-2023",
+          "tanggal": "31 Mei 2023"
+        },
+        {
+          "ke": 2,
+          "nomor": "22633/HK.820/TA-630000/10-2024",
+          "tanggal": "31 Oktober 2024"
+        },
+        {
+          "ke": 3,
+          "nomor": "20372/HK.820/TA-720000/08-2025",
+          "tanggal": "29 Agustus 2025"
+        },
+        {
+          "ke": 4,
+          "nomor": "21898/HK.820/TA-720000/01-2026",
+          "tanggal": "30 Januari 2026"
+        },
+        {
+          "ke": 5,
+          "nomor": "20443/HK.820/TA-820000/04-2026",
+          "tanggal": "28 April 2026"
+        },
+        {
+          "ke": 6,
+          "nomor": "00091/HK.820/TA-820000/09-2026",
+          "tanggal": "1 September 2026"
+        }
+      ],
+      "klasifikasiSbujk": null,
+      "masaAkhirSbujk": null,
+      "status": "Active"
+    },
+    {
+      "id": 10,
+      "nama": "PT. ATLANTIK INTERNASIONAL AKSES",
+      "pimpinan": null,
+      "jabatan": null,
+      "alamat": "Neo Soho Podomoro City Lantai 32 Unit 21 Jalan Letjend S. Parman Kav 28, Kel. Tanjung Duren Selatan, Kec. Grogol Petamburan, Kota Adm. Jakarta Barat, Provinsi DKI Jakarta",
+      "area": "DKI Jakarta",
+      "kota": "Kota Adm. Jakarta Barat",
+      "kontrak": "00580/HK.810/TA-370000/11-2021",
+      "tanggalKontrak": "01 November 2021",
+      "tahunKontrak": "2021",
+      "jenisKontrak": "OSP_FO",
+      "batchKontrak": "OSP_FO - 2021",
+      "amandemen": [
+        {
+          "ke": 1,
+          "nomor": "21075/HK.820/TA-370000/05-2023",
+          "tanggal": "31 Mei 2023"
+        }
+      ],
+      "klasifikasiSbujk": null,
+      "masaAkhirSbujk": null,
+      "status": "Active"
+    },
+    {
+      "id": 11,
+      "nama": "PT. BACH MULTI GLOBAL",
+      "pimpinan": null,
+      "jabatan": null,
+      "alamat": "Jl. Cideng Barat No.72, Kel. Cideng, Kec. Gambir, Kota Adm. Jakarta Pusat, Prov. DKI Jakarta",
+      "area": "DKI Jakarta",
+      "kota": "Kota Adm. Jakarta Pusat",
+      "kontrak": "00583/HK.810/TA-370000/11-2021",
+      "tanggalKontrak": "01 November 2021",
+      "tahunKontrak": "2021",
+      "jenisKontrak": "OSP_FO",
+      "batchKontrak": "OSP_FO - 2021",
+      "amandemen": [
+        {
+          "ke": 1,
+          "nomor": "21077/HK.820/TA-370000/05-2023",
+          "tanggal": "31 Mei 2023"
+        }
+      ],
+      "klasifikasiSbujk": null,
+      "masaAkhirSbujk": null,
+      "status": "Active"
+    },
+    {
+      "id": 12,
+      "nama": "PT. BANGTELINDO",
+      "pimpinan": "NURKHOLIS MAJID, MBA",
+      "jabatan": "DIREKTUR",
+      "alamat": "Jl. Mangga No.14, RT.04/08, Kel. Cihapit, Kec. Bandung Wetan, Kota Bandung, Prov. Jawa Barat",
+      "area": "Jawa Barat",
+      "kota": "Kota Bandung",
+      "kontrak": "00587/HK.810/TA-370000/11-2021",
+      "tanggalKontrak": "01 November 2021",
+      "tahunKontrak": "2021",
+      "jenisKontrak": "OSP_FO",
+      "batchKontrak": "OSP_FO - 2021",
+      "amandemen": [
+        {
+          "ke": 1,
+          "nomor": "21081/HK.820/TA-370000/05-2023",
+          "tanggal": "31 Mei 2023"
+        },
+        {
+          "ke": 2,
+          "nomor": "04219/HK.820/TA-370000/06-2023",
+          "tanggal": "13 Juni 2023"
+        },
+        {
+          "ke": 3,
+          "nomor": "22930/HK.820/TA-630000/10-2024",
+          "tanggal": "31 Oktober 2024"
+        },
+        {
+          "ke": 4,
+          "nomor": "20571/HK.820/TA-720000/08-2025",
+          "tanggal": "29 Agustus 2025"
+        },
+        {
+          "ke": 5,
+          "nomor": "22076/HK.820/TA-720000/01-2026",
+          "tanggal": "30 Januari 2026"
+        },
+        {
+          "ke": 6,
+          "nomor": "20607/HK.820/TA-820000/04-2026",
+          "tanggal": "28 April 2026"
+        },
+        {
+          "ke": 7,
+          "nomor": "00229/HK.820/TA-820000/09-2026",
+          "tanggal": "1 September 2026"
+        }
+      ],
+      "klasifikasiSbujk": null,
+      "masaAkhirSbujk": null,
+      "status": "Active"
+    },
+    {
+      "id": 13,
+      "nama": "PT. BASUDEWA EKAKARSA ANARGYA RAYNOR SADAJIWA",
+      "pimpinan": null,
+      "jabatan": null,
+      "alamat": "Ruko Golden Centrum, Jl. Majapahit No. 26 J, Kel. Petojo Selatan, Kec. Gambir, Kota Adm. Jakarta Pusat, Prov. DKI Jakarta",
+      "area": "DKI Jakarta",
+      "kota": "Kota Adm. Jakarta Pusat",
+      "kontrak": "00591/HK.810/TA-370000/11-2021",
+      "tanggalKontrak": "01 November 2021",
+      "tahunKontrak": "2021",
+      "jenisKontrak": "OSP_FO",
+      "batchKontrak": "OSP_FO - 2021",
+      "amandemen": [
+        {
+          "ke": 1,
+          "nomor": "21088/HK.820/TA-370000/05-2023",
+          "tanggal": "31 Mei 2023"
+        }
+      ],
+      "klasifikasiSbujk": null,
+      "masaAkhirSbujk": null,
+      "status": "Active"
+    },
+    {
+      "id": 14,
+      "nama": "PT. BERKAH HARIANNA TEKNIK",
+      "pimpinan": null,
+      "jabatan": null,
+      "alamat": "Vila Mutiara Ruko Jelita No 01, RT. 01/02 , Kel. Bulurokeng, Kec. Biringkanaya, Kota Makassar, Prov. Sulawesi Selatan",
+      "area": "Sulawesi Selatan",
+      "kota": "Kota Makassar",
+      "kontrak": "00596/HK.810/TA-370000/11-2021",
+      "tanggalKontrak": "01 November 2021",
+      "tahunKontrak": "2021",
+      "jenisKontrak": "OSP_FO",
+      "batchKontrak": "OSP_FO - 2021",
+      "amandemen": [
+        {
+          "ke": 1,
+          "nomor": "21094/HK.820/TA-370000/05-2023",
+          "tanggal": "31 Mei 2023"
+        }
+      ],
+      "klasifikasiSbujk": null,
+      "masaAkhirSbujk": null,
+      "status": "Active"
+    },
+    {
+      "id": 15,
+      "nama": "PT. BERKAT CAHAYA ANUGERAH MANDIRI",
+      "pimpinan": null,
+      "jabatan": null,
+      "alamat": "The Premier Corporation Building Sentra Bisnis Artha Gading A6B, Jl. Boulevard Artha Gading No. 5-6, Kel. Kelapa Gading Barat, Kec. Kelapa Gading, Kota Adm. Jakarta Utara, Prov. DKI Jakarta",
+      "area": "DKI Jakarta",
+      "kota": "Kota Adm. Jakarta Utara",
+      "kontrak": "00597/HK.810/TA-370000/11-2021",
+      "tanggalKontrak": "01 November 2021",
+      "tahunKontrak": "2021",
+      "jenisKontrak": "OSP_FO",
+      "batchKontrak": "OSP_FO - 2021",
+      "amandemen": [
+        {
+          "ke": 1,
+          "nomor": "05472/HK.810/TA-370000/07-2022",
+          "tanggal": "12 Juli 2022"
+        },
+        {
+          "ke": 2,
+          "nomor": "04533/HK.820/TA-370000/04-2023",
+          "tanggal": "07 April 2023"
+        },
+        {
+          "ke": 3,
+          "nomor": "21458/HK.820/TA-370000/05-2023",
+          "tanggal": "31 Mei 2023"
+        }
+      ],
+      "klasifikasiSbujk": null,
+      "masaAkhirSbujk": null,
+      "status": "Active"
+    },
+    {
+      "id": 16,
+      "nama": "PT. BLESSING KATANGKA NETWORK",
+      "pimpinan": "DAVID S RAMMA",
+      "jabatan": "DIREKTUR",
+      "alamat": "Puri Taman Sari D3 No 11, Kel. Kassi-Kassi, Kec. Rappocini, Kota Makassar, Prov. Sulawesi Selatan",
+      "area": "Sulawesi Selatan",
+      "kota": "Kota Makassar",
+      "kontrak": "00478/HK.810/TA-370000/12-2021",
+      "tanggalKontrak": "01 Desember 2021",
+      "tahunKontrak": "2021",
+      "jenisKontrak": "OSP_FO",
+      "batchKontrak": "OSP_FO - 2021",
+      "amandemen": [
+        {
+          "ke": 1,
+          "nomor": "21099/HK.820/TA-370000/05-2023",
+          "tanggal": "31 Mei 2023"
+        },
+        {
+          "ke": 2,
+          "nomor": "22659/HK.820/TA-630000/10-2024",
+          "tanggal": "31 Oktober 2024"
+        },
+        {
+          "ke": 3,
+          "nomor": "20389/HK.820/TA-720000/08-2025",
+          "tanggal": "29 Agustus 2025"
+        },
+        {
+          "ke": 4,
+          "nomor": "21910/HK.820/TA-720000/01-2026",
+          "tanggal": "30 Januari 2026"
+        },
+        {
+          "ke": 5,
+          "nomor": "20453/HK.820/TA-820000/04-2026",
+          "tanggal": "28 April 2026"
+        },
+        {
+          "ke": 6,
+          "nomor": "00098/HK.820/TA-820000/09-2026",
+          "tanggal": "1 September 2026"
+        }
+      ],
+      "klasifikasiSbujk": null,
+      "masaAkhirSbujk": null,
+      "status": "Active"
+    },
+    {
+      "id": 17,
+      "nama": "PT. BUMI CENDERAWASIH PERKASA",
+      "pimpinan": null,
+      "jabatan": null,
+      "alamat": "Jl. Kelapa Dua Entrop, Kel. Entrop Distrik, Kec. Jayapura Selatan, Kota Jayapura, Provinsi Papua",
+      "area": "Papua",
+      "kota": "Kota Jayapura",
+      "kontrak": "06783/HK.810/TA-370000/01-2022",
+      "tanggalKontrak": "10 Januari 2022",
+      "tahunKontrak": "2022",
+      "jenisKontrak": "OSP_FO",
+      "batchKontrak": "OSP_FO - 2022",
+      "amandemen": [
+        {
+          "ke": 1,
+          "nomor": "21104/HK.820/TA-370000/05-2023",
+          "tanggal": "31 Mei 2023"
+        }
+      ],
+      "klasifikasiSbujk": null,
+      "masaAkhirSbujk": null,
+      "status": "Active"
+    },
+    {
+      "id": 18,
+      "nama": "PT. DIAN KARYA",
+      "pimpinan": null,
+      "jabatan": null,
+      "alamat": "Jl. Sultan Ageng Tirtayasa Perum Kinaya Residence Cluster Prabayaksa No. 6, Desa Kalikoa, Kec. Kedawung, Cirebon, Jawa Barat",
+      "area": "Jawa Barat",
+      "kota": "Cirebon",
+      "kontrak": "00624/HK.810/TA-370000/11-2021",
+      "tanggalKontrak": "01 November 2021",
+      "tahunKontrak": "2021",
+      "jenisKontrak": "OSP_FO",
+      "batchKontrak": "OSP_FO - 2021",
+      "amandemen": [
+        {
+          "ke": 1,
+          "nomor": "21125/HK.820/TA-370000/05-2023",
+          "tanggal": "31 Mei 2023"
+        }
+      ],
+      "klasifikasiSbujk": null,
+      "masaAkhirSbujk": null,
+      "status": "Active"
+    },
+    {
+      "id": 19,
+      "nama": "PT. DWI KARYA SALUKANAN",
+      "pimpinan": "YORDAN KARAENG TARUPAY",
+      "jabatan": "DIREKTUR UTAMA",
+      "alamat": "Jl. Hati Murni 17, Kel. Tamarunang, Kec. Mariso, Kota Makassar, Prov. Sulawesi Selatan",
+      "area": "Sulawesi Selatan",
+      "kota": "Kota Makassar",
+      "kontrak": "00482/HK.810/TA-370000/12-2021",
+      "tanggalKontrak": "01 Desember 2021",
+      "tahunKontrak": "2021",
+      "jenisKontrak": "OSP_FO",
+      "batchKontrak": "OSP_FO - 2021",
+      "amandemen": [
+        {
+          "ke": 1,
+          "nomor": "21134/HK.820/TA-370000/05-2023",
+          "tanggal": "31 Mei 2023"
+        },
+        {
+          "ke": 2,
+          "nomor": "22687/HK.820/TA-630000/10-2024",
+          "tanggal": "31 Oktober 2024"
+        },
+        {
+          "ke": 3,
+          "nomor": "20405/HK.820/TA-720000/08-2025",
+          "tanggal": "29 Agustus 2025"
+        },
+        {
+          "ke": 4,
+          "nomor": "21924/HK.820/TA-720000/01-2026",
+          "tanggal": "30 Januari 2026"
+        },
+        {
+          "ke": 5,
+          "nomor": "20465/HK.820/TA-820000/04-2026",
+          "tanggal": "28 April 2026"
+        },
+        {
+          "ke": 6,
+          "nomor": "00110/HK.820/TA-820000/09-2026",
+          "tanggal": "1 September 2026"
+        }
+      ],
+      "klasifikasiSbujk": null,
+      "masaAkhirSbujk": null,
+      "status": "Active"
+    },
+    {
+      "id": 20,
+      "nama": "PT. FAJAR BARU AKSES",
+      "pimpinan": null,
+      "jabatan": null,
+      "alamat": "Jl. Diponegoro RT 002/005, Kel. Ahusen, Kec. Sirimau, Kota Ambon, Prov. Maluku",
+      "area": "Maluku",
+      "kota": "Kota Ambon",
+      "kontrak": "00485/HK.810/TA-370000/12-2021",
+      "tanggalKontrak": "01 Desember 2021",
+      "tahunKontrak": "2021",
+      "jenisKontrak": "OSP_FO",
+      "batchKontrak": "OSP_FO - 2021",
+      "amandemen": [
+        {
+          "ke": 1,
+          "nomor": "21141/HK.820/TA-370000/05-2023",
+          "tanggal": "31 Mei 2023"
+        }
+      ],
+      "klasifikasiSbujk": null,
+      "masaAkhirSbujk": null,
+      "status": "Active"
+    },
+    {
+      "id": 21,
+      "nama": "PT. FAJAR MITRA KRIDA ABADI",
+      "pimpinan": "AMIR JATMIKO",
+      "jabatan": "DIREKTUR UTAMA",
+      "alamat": "Jl. H. Toran No. 145 Rengas Ciputat Timur, Kota Tangerang Selatan, Banten",
+      "area": "Banten",
+      "kota": "Kota Tangerang",
+      "kontrak": "00635/HK.810/TA-370000/11-2021",
+      "tanggalKontrak": "01 November 2021",
+      "tahunKontrak": "2021",
+      "jenisKontrak": "OSP_FO",
+      "batchKontrak": "OSP_FO - 2021",
+      "amandemen": [
+        {
+          "ke": 1,
+          "nomor": "07157/HK.820/TA-370000/04-2023",
+          "tanggal": "10 April 2023"
+        },
+        {
+          "ke": 2,
+          "nomor": "21399/HK.820/TA-370000/05-2023",
+          "tanggal": "31 Mei 2023"
+        },
+        {
+          "ke": 3,
+          "nomor": "22946/HK.820/TA-630000/10-2024",
+          "tanggal": "31 Oktober 2024"
+        },
+        {
+          "ke": 4,
+          "nomor": "20587/HK.820/TA-720000/08-2025",
+          "tanggal": "29 Agustus 2025"
+        },
+        {
+          "ke": 5,
+          "nomor": "22092/HK.820/TA-720000/01-2026",
+          "tanggal": "30 Januari 2026"
+        },
+        {
+          "ke": 6,
+          "nomor": "20620/HK.820/TA-820000/04-2026",
+          "tanggal": "28 April 2026"
+        },
+        {
+          "ke": 7,
+          "nomor": "00240/HK.820/TA-820000/09-2026",
+          "tanggal": "1 September 2026"
+        }
+      ],
+      "klasifikasiSbujk": null,
+      "masaAkhirSbujk": null,
+      "status": "Active"
+    },
+    {
+      "id": 22,
+      "nama": "PT. FAJAR MITRA PERSADA",
+      "pimpinan": "USLYADIN",
+      "jabatan": "DIREKTUR UTAMA",
+      "alamat": "BTN Wahana Prima Asri Blok G No. 9 RT.02/03, Kel. Mokoau, Kec. Kambu, Kendari, Sulawesi Tenggara",
+      "area": "Sulawesi Tenggara",
+      "kota": "Kendari",
+      "kontrak": "00636/HK.810/TA-370000/11-2021",
+      "tanggalKontrak": "01 November 2021",
+      "tahunKontrak": "2021",
+      "jenisKontrak": "OSP_FO",
+      "batchKontrak": "OSP_FO - 2021",
+      "amandemen": [
+        {
+          "ke": 1,
+          "nomor": "21142/HK.820/TA-370000/05-2023",
+          "tanggal": "31 Mei 2023"
+        },
+        {
+          "ke": 2,
+          "nomor": "22694/HK.820/TA-630000/10-2024",
+          "tanggal": "31 Oktober 2024"
+        },
+        {
+          "ke": 3,
+          "nomor": "20411/HK.820/TA-720000/08-2025",
+          "tanggal": "29 Agustus 2025"
+        },
+        {
+          "ke": 4,
+          "nomor": "21930/HK.820/TA-720000/01-2026",
+          "tanggal": "30 Januari 2026"
+        },
+        {
+          "ke": 5,
+          "nomor": "20471/HK.820/TA-820000/04-2026",
+          "tanggal": "28 April 2026"
+        },
+        {
+          "ke": 6,
+          "nomor": "00115/HK.820/TA-820000/09-2026",
+          "tanggal": "1 September 2026"
+        }
+      ],
+      "klasifikasiSbujk": null,
+      "masaAkhirSbujk": null,
+      "status": "Active"
+    },
+    {
+      "id": 23,
+      "nama": "PT. FIBERHOME TECHNOLOGIES INDONESIA",
+      "pimpinan": "HUANG LIANG",
+      "jabatan": "DIREKTUR",
+      "alamat": "APL. Tower Lt. 30 Suite 7, Jl. Letjend S. Parman Kav 28, Kel. Tanjung Duren Selatan, Kec. Grogol Petamburan, Kota Adm. Jakarta Barat , Prov. DKI Jakarta",
+      "area": "DKI Jakarta",
+      "kota": "Kota Adm. Jakarta Barat",
+      "kontrak": "00637/HK.810/TA-370000/11-2021",
+      "tanggalKontrak": "01 November 2021",
+      "tahunKontrak": "2021",
+      "jenisKontrak": "OSP_FO",
+      "batchKontrak": "OSP_FO - 2021",
+      "amandemen": [
+        {
+          "ke": 1,
+          "nomor": "21144/HK.820/TA-370000/05-2023",
+          "tanggal": "31 Mei 2023"
+        },
+        {
+          "ke": 2,
+          "nomor": "18437/HK.820/TA-630000/11-2024",
+          "tanggal": "31 Oktober 2024"
+        },
+        {
+          "ke": 3,
+          "nomor": "20589/HK.820/TA-720000/08-2025",
+          "tanggal": "29 Agustus 2025"
+        },
+        {
+          "ke": 4,
+          "nomor": "22093/HK.820/TA-720000/01-2026",
+          "tanggal": "30 Januari 2026"
+        },
+        {
+          "ke": 5,
+          "nomor": "20621/HK.820/TA-820000/04-2026",
+          "tanggal": "28 April 2026"
+        },
+        {
+          "ke": 6,
+          "nomor": "00241/HK.820/TA-820000/09-2026",
+          "tanggal": "1 September 2026"
+        }
+      ],
+      "klasifikasiSbujk": null,
+      "masaAkhirSbujk": null,
+      "status": "Active"
+    },
+    {
+      "id": 24,
+      "nama": "PT. GELESCO GIGO PRATAMA",
+      "pimpinan": null,
+      "jabatan": null,
+      "alamat": "Jl. Sulawesi No. 66, Kel. Dulalowo, Kec. Kota Tengah, Kota Gorontalo, Prov. Gorontalo",
+      "area": "Gorontalo",
+      "kota": "Kota Tengah",
+      "kontrak": "00488/HK.810/TA-370000/12-2021",
+      "tanggalKontrak": "01 Desember 2021",
+      "tahunKontrak": "2021",
+      "jenisKontrak": "OSP_FO",
+      "batchKontrak": "OSP_FO - 2021",
+      "amandemen": [
+        {
+          "ke": 1,
+          "nomor": "04718/HK.820/TA-370000/11-2022",
+          "tanggal": "07 November 2022"
+        },
+        {
+          "ke": 2,
+          "nomor": "21403/HK.820/TA-370000/05-2023",
+          "tanggal": "31 Mei 2023"
+        }
+      ],
+      "klasifikasiSbujk": null,
+      "masaAkhirSbujk": null,
+      "status": "Active"
+    },
+    {
+      "id": 25,
+      "nama": "PT. GRACE JAMES TEKNOLOGI",
+      "pimpinan": null,
+      "jabatan": null,
+      "alamat": "Jl. Tololiu Supit Lingkungan II, Kel. Tingkulu, Kec. Wanea, Manado, Sulawesi Utara",
+      "area": "Sulawesi Utara",
+      "kota": "Manado",
+      "kontrak": "00654/HK.810/TA-370000/11-2021",
+      "tanggalKontrak": "01 November 2021",
+      "tahunKontrak": "2021",
+      "jenisKontrak": "OSP_FO",
+      "batchKontrak": "OSP_FO - 2021",
+      "amandemen": [
+        {
+          "ke": 1,
+          "nomor": "21159/HK.820/TA-370000/05-2023",
+          "tanggal": "31 Mei 2023"
+        }
+      ],
+      "klasifikasiSbujk": null,
+      "masaAkhirSbujk": null,
+      "status": "Active"
+    },
+    {
+      "id": 26,
+      "nama": "PT. ILSIN OTS INDONESIA",
+      "pimpinan": null,
+      "jabatan": null,
+      "alamat": "Rukan Gading Batavia Blok LC 09 No. 03, Jl. Gading Batavia, Kel. Kelapa Gading Barat, Kec. Kelapa Gading, Kota Adm. Jakarta Utara, Prov. DKI Jakarta",
+      "area": "DKI Jakarta",
+      "kota": "Kota Adm. Jakarta Utara",
+      "kontrak": "15239/HK.810/TA-370000/10-2022",
+      "tanggalKontrak": "21 Oktober 2022",
+      "tahunKontrak": "2022",
+      "jenisKontrak": "OSP_FO",
+      "batchKontrak": "OSP_FO - 2022",
+      "amandemen": [
+        {
+          "ke": 1,
+          "nomor": "21170/HK.820/TA-370000/05-2023",
+          "tanggal": "31 Mei 2023"
+        }
+      ],
+      "klasifikasiSbujk": null,
+      "masaAkhirSbujk": null,
+      "status": "Active"
+    },
+    {
+      "id": 27,
+      "nama": "PT. INSAN MANDIRI NEKATAMA",
+      "pimpinan": null,
+      "jabatan": null,
+      "alamat": "Jl. Raya Antang Perumnas, Kel. Manggala, Kec. Manggala, Kota Makassar, Prov. Sulawesi Selatan",
+      "area": "Sulawesi Selatan",
+      "kota": "Kota Makassar",
+      "kontrak": "00672/HK.810/TA-370000/11-2021",
+      "tanggalKontrak": "01 November 2021",
+      "tahunKontrak": "2021",
+      "jenisKontrak": "OSP_FO",
+      "batchKontrak": "OSP_FO - 2021",
+      "amandemen": [
+        {
+          "ke": 1,
+          "nomor": "21178/HK.820/TA-370000/05-2023",
+          "tanggal": "31 Mei 2023"
+        }
+      ],
+      "klasifikasiSbujk": null,
+      "masaAkhirSbujk": null,
+      "status": "Active"
+    },
+    {
+      "id": 28,
+      "nama": "KOPERASI JASA WASKITA",
+      "pimpinan": null,
+      "jabatan": null,
+      "alamat": "Jl. Letjen. S. Parman Kav. 8, Kel. Tomang, Kec. Grogol Petamburan, Kota Adm. Jakarta Barat, Provinsi DKI Jakarta",
+      "area": "DKI Jakarta",
+      "kota": "Kota Adm. Jakarta Barat",
+      "kontrak": "06794/HK.810/TA-370000/01-2022",
+      "tanggalKontrak": "10 Januari 2022",
+      "tahunKontrak": "2022",
+      "jenisKontrak": "OSP_FO",
+      "batchKontrak": "OSP_FO - 2022",
+      "amandemen": [
+        {
+          "ke": 1,
+          "nomor": "21202/HK.820/TA-370000/05-2023",
+          "tanggal": "31 Mei 2023"
+        }
+      ],
+      "klasifikasiSbujk": null,
+      "masaAkhirSbujk": null,
+      "status": "Active"
+    },
+    {
+      "id": 29,
+      "nama": "PT. LANGIT PRO INDONESIA",
+      "pimpinan": null,
+      "jabatan": null,
+      "alamat": "Jl. Toddopuli V stp 12 no 12, Kel. Borong, Kec. Manggala, Kota Makassar, Prov. Sulawesi Selatan",
+      "area": "Sulawesi Selatan",
+      "kota": "Kota Makassar",
+      "kontrak": "00711/HK.810/TA-370000/11-2021",
+      "tanggalKontrak": "01 November 2021",
+      "tahunKontrak": "2021",
+      "jenisKontrak": "OSP_FO",
+      "batchKontrak": "OSP_FO - 2021",
+      "amandemen": [
+        {
+          "ke": 1,
+          "nomor": "05746/HK.810/TA-370000/07-2022",
+          "tanggal": "05 Juli 2022"
+        },
+        {
+          "ke": 2,
+          "nomor": "21428/HK.820/TA-370000/05-2023",
+          "tanggal": "31 Mei 2023"
+        }
+      ],
+      "klasifikasiSbujk": null,
+      "masaAkhirSbujk": null,
+      "status": "Active"
+    },
+    {
+      "id": 30,
+      "nama": "PT. LIZA CITRA SANJAYA",
+      "pimpinan": null,
+      "jabatan": null,
+      "alamat": "Philips New Buildings Lantai 2, Jl. Buncit Raya Kav. 100 RT01/07, Kel. Pejaten Barat, Kec. Pasar Minggu, Kota Adm. Jakarta Selatan, Prov. DKI Jakarta",
+      "area": "DKI Jakarta",
+      "kota": "Kota Adm. Jakarta Selatan",
+      "kontrak": "00504/HK.810/TA-370000/12-2021",
+      "tanggalKontrak": "01 Desember 2021",
+      "tahunKontrak": "2021",
+      "jenisKontrak": "OSP_FO",
+      "batchKontrak": "OSP_FO - 2021",
+      "amandemen": [
+        {
+          "ke": 1,
+          "nomor": "21473/HK.820/TA-370000/05-2023",
+          "tanggal": "31 Mei 2023"
+        }
+      ],
+      "klasifikasiSbujk": null,
+      "masaAkhirSbujk": null,
+      "status": "Active"
+    },
+    {
+      "id": 31,
+      "nama": "PT. MACORA JAYA MANDIRI",
+      "pimpinan": null,
+      "jabatan": null,
+      "alamat": "Jl. Racing Centre No. 36 E, Kel. Karangpuang, Kec. Panakukkang, Kota Makassar, Prov. Sulawesi Selatan",
+      "area": "Sulawesi Selatan",
+      "kota": "Kota Makassar",
+      "kontrak": "00714/HK.810/TA-370000/11-2021",
+      "tanggalKontrak": "01 November 2021",
+      "tahunKontrak": "2021",
+      "jenisKontrak": "OSP_FO",
+      "batchKontrak": "OSP_FO - 2021",
+      "amandemen": [
+        {
+          "ke": 1,
+          "nomor": "21211/HK.820/TA-370000/05-2023",
+          "tanggal": "31 Mei 2023"
+        }
+      ],
+      "klasifikasiSbujk": null,
+      "masaAkhirSbujk": null,
+      "status": "Active"
+    },
+    {
+      "id": 32,
+      "nama": "PT. MAPPADECENG JAYA LESTARI",
+      "pimpinan": null,
+      "jabatan": null,
+      "alamat": "Jl. Sultan Hasanuddin No.20, Kel. Ujung Sabbang, Kec. Ujung, Kota Parepare, Prov. Sulawesi Selatan",
+      "area": "Sulawesi Selatan",
+      "kota": "Kota Parepare",
+      "kontrak": "00719/HK.810/TA-370000/11-2021",
+      "tanggalKontrak": "01 November 2021",
+      "tahunKontrak": "2021",
+      "jenisKontrak": "OSP_FO",
+      "batchKontrak": "OSP_FO - 2021",
+      "amandemen": [
+        {
+          "ke": 1,
+          "nomor": "21217/HK.820/TA-370000/05-2023",
+          "tanggal": "31 Mei 2023"
+        }
+      ],
+      "klasifikasiSbujk": null,
+      "masaAkhirSbujk": null,
+      "status": "Active"
+    },
+    {
+      "id": 33,
+      "nama": "PT. MEDIATAMA AKSES GLOBAL",
+      "pimpinan": "ANDI YUNI RESKIANA AMIR",
+      "jabatan": "DIREKTUR UTAMA",
+      "alamat": "Jl. Lanraki No.4C, Kel. Berua, Kec. Biringkanaya, Kota Makassar, Provinsi Sulawesi Selatan",
+      "area": "Sulawesi Selatan",
+      "kota": "Kota Makassar",
+      "kontrak": "00724/HK.810/TA-370000/11-2021",
+      "tanggalKontrak": "01 November 2021",
+      "tahunKontrak": "2021",
+      "jenisKontrak": "OSP_FO",
+      "batchKontrak": "OSP_FO - 2021",
+      "amandemen": [
+        {
+          "ke": 1,
+          "nomor": "21222/HK.820/TA-370000/05-2023",
+          "tanggal": "31 Mei 2023"
+        },
+        {
+          "ke": 2,
+          "nomor": "22774/HK.820/TA-630000/10-2024",
+          "tanggal": "31 Oktober 2024"
+        },
+        {
+          "ke": 3,
+          "nomor": "20464/HK.820/TA-720000/08-2025",
+          "tanggal": "29 Agustus 2025"
+        },
+        {
+          "ke": 4,
+          "nomor": "21976/HK.820/TA-720000/01-2026",
+          "tanggal": "30 Januari 2026"
+        },
+        {
+          "ke": 5,
+          "nomor": "20514/HK.820/TA-820000/04-2026",
+          "tanggal": "28 April 2026"
+        },
+        {
+          "ke": 6,
+          "nomor": "00152/HK.820/TA-820000/09-2026",
+          "tanggal": "1 September 2026"
+        }
+      ],
+      "klasifikasiSbujk": null,
+      "masaAkhirSbujk": null,
+      "status": "Active"
+    },
+    {
+      "id": 34,
+      "nama": "PT. MENTARI PERKASA INDONESIA",
+      "pimpinan": null,
+      "jabatan": null,
+      "alamat": "Komp. YPPKG Jl. Pamong IV Blok K11/43, Kel. Paccerakkang, Kec. Biringkanaya, Kota Makassar, Prov. Sulawesi Selatan",
+      "area": "Sulawesi Selatan",
+      "kota": "Kota Makassar",
+      "kontrak": "00727/HK.810/TA-370000/11-2021",
+      "tanggalKontrak": "01 November 2021",
+      "tahunKontrak": "2021",
+      "jenisKontrak": "OSP_FO",
+      "batchKontrak": "OSP_FO - 2021",
+      "amandemen": [
+        {
+          "ke": 1,
+          "nomor": "21225/HK.820/TA-370000/05-2023",
+          "tanggal": "31 Mei 2023"
+        }
+      ],
+      "klasifikasiSbujk": null,
+      "masaAkhirSbujk": null,
+      "status": "Active"
+    },
+    {
+      "id": 35,
+      "nama": "PT. MITRA AKSES PAPUA",
+      "pimpinan": null,
+      "jabatan": null,
+      "alamat": "Jl. Kayu Batu Base-G, Kel. Tanjung Ria, Kec. Jayapura Utara, Kota Jayapura, Prov. Papua",
+      "area": "Papua",
+      "kota": "Kota Jayapura",
+      "kontrak": "00729/HK.810/TA-370000/11-2021",
+      "tanggalKontrak": "01 November 2021",
+      "tahunKontrak": "2021",
+      "jenisKontrak": "OSP_FO",
+      "batchKontrak": "OSP_FO - 2021",
+      "amandemen": [
+        {
+          "ke": 1,
+          "nomor": "09864/HK.820/TA-370000/07-2022",
+          "tanggal": "20 Juli 2022"
+        },
+        {
+          "ke": 2,
+          "nomor": "21431/HK.820/TA-370000/05-2023",
+          "tanggal": "31 Mei 2023"
+        }
+      ],
+      "klasifikasiSbujk": null,
+      "masaAkhirSbujk": null,
+      "status": "Active"
+    },
+    {
+      "id": 36,
+      "nama": "PT. MITRA TELECOM GLOBALMANDIRI",
+      "pimpinan": null,
+      "jabatan": null,
+      "alamat": "Rukan Pusat Bisnis Daan Mogot Baru, Jl. Tampak Siring KJD No. 19, Kalideres, Jakarta Barat, Kel. Kalideres, Kec. Kalideres, Kota Adm. Jakarta Barat , Prov. DKI Jakarta",
+      "area": "DKI Jakarta",
+      "kota": "Kota Adm. Jakarta Barat",
+      "kontrak": "00735/HK.810/TA-370000/11-2021",
+      "tanggalKontrak": "01 November 2021",
+      "tahunKontrak": "2021",
+      "jenisKontrak": "OSP_FO",
+      "batchKontrak": "OSP_FO - 2021",
+      "amandemen": [
+        {
+          "ke": 1,
+          "nomor": "21234/HK.820/TA-370000/05-2023",
+          "tanggal": "31 Mei 2023"
+        }
+      ],
+      "klasifikasiSbujk": null,
+      "masaAkhirSbujk": null,
+      "status": "Active"
+    },
+    {
+      "id": 37,
+      "nama": "PT. NATAJARING AKSES LOKAL",
+      "pimpinan": "PARASIAN PANGGABEAN",
+      "jabatan": "DIREKTUR UTAMA",
+      "alamat": "Ruko Sepanjang Town House Blok C-24 RT. 019/RW. 002, Kel. Kalijaten, Kec. Taman, Kab. Sidoarjo, Prov. Jawa Timur",
+      "area": "Jawa Timur",
+      "kota": "Kab. Sidoarjo",
+      "kontrak": "00935/HK.810/TA-370000/11-2021",
+      "tanggalKontrak": "01 November 2021",
+      "tahunKontrak": "2021",
+      "jenisKontrak": "OSP_FO",
+      "batchKontrak": "OSP_FO - 2021",
+      "amandemen": [
+        {
+          "ke": 1,
+          "nomor": "21476/HK.820/TA-370000/05-2023",
+          "tanggal": "31 Mei 2023"
+        },
+        {
+          "ke": 2,
+          "nomor": "22793/HK.820/TA-630000/10-2024",
+          "tanggal": "31 Oktober 2024"
+        },
+        {
+          "ke": 3,
+          "nomor": "20477/HK.820/TA-720000/08-2025",
+          "tanggal": "29 Agustus 2025"
+        },
+        {
+          "ke": 4,
+          "nomor": "21988/HK.820/TA-720000/01-2026",
+          "tanggal": "30 Januari 2026"
+        },
+        {
+          "ke": 5,
+          "nomor": "20525/HK.820/TA-820000/04-2026",
+          "tanggal": "28 April 2026"
+        },
+        {
+          "ke": 6,
+          "nomor": "00161/HK.820/TA-820000/09-2026",
+          "tanggal": "1 September 2026"
+        }
+      ],
+      "klasifikasiSbujk": null,
+      "masaAkhirSbujk": null,
+      "status": "Active"
+    },
+    {
+      "id": 38,
+      "nama": "PT. PARTAYA PRIMA NUSANTARA",
+      "pimpinan": null,
+      "jabatan": null,
+      "alamat": "Sovereign Plaza Lt. 21 Suite M0701, Jl. T.B. Simatupang Kav. 36, Kel. Cilandak Barat, Kec. Cilandak, Kota Adm. Jakarta Selatan, Prov. DKI Jakarta",
+      "area": "DKI Jakarta",
+      "kota": "Kota Adm. Jakarta Selatan",
+      "kontrak": "00511/HK.810/TA-370000/12-2021",
+      "tanggalKontrak": "01 Desember 2021",
+      "tahunKontrak": "2021",
+      "jenisKontrak": "OSP_FO",
+      "batchKontrak": "OSP_FO - 2021",
+      "amandemen": [
+        {
+          "ke": 1,
+          "nomor": "21255/HK.820/TA-370000/05-2023",
+          "tanggal": "31 Mei 2023"
+        }
+      ],
+      "klasifikasiSbujk": null,
+      "masaAkhirSbujk": null,
+      "status": "Active"
+    },
+    {
+      "id": 39,
+      "nama": "PT. PENA SAKTI JAYA",
+      "pimpinan": null,
+      "jabatan": null,
+      "alamat": "Jl. Hertasning II Blok E No. 3B, Kel. Tidung, Kec. Rappocini, Kota Makassar, Prov. Sulawesi Selatan",
+      "area": "Sulawesi Selatan",
+      "kota": "Kota Makassar",
+      "kontrak": "00948/HK.810/TA-370000/11-2021",
+      "tanggalKontrak": "01 November 2021",
+      "tahunKontrak": "2021",
+      "jenisKontrak": "OSP_FO",
+      "batchKontrak": "OSP_FO - 2021",
+      "amandemen": [
+        {
+          "ke": 1,
+          "nomor": "21259/HK.820/TA-370000/05-2023",
+          "tanggal": "31 Mei 2023"
+        }
+      ],
+      "klasifikasiSbujk": null,
+      "masaAkhirSbujk": null,
+      "status": "Active"
+    },
+    {
+      "id": 40,
+      "nama": "PT. PENTEL SIPORIO",
+      "pimpinan": "SYAFRUDDIN,SE",
+      "jabatan": "DIREKTUR",
+      "alamat": "Jl. A.P.Pettarani No.24, Kel. Gunung Sari, Kota Makassar, Prov. Sulawesi Selatan",
+      "area": "Sulawesi Selatan",
+      "kota": "Kota Makassar",
+      "kontrak": "00950/HK.810/TA-370000/11-2021",
+      "tanggalKontrak": "01 November 2021",
+      "tahunKontrak": "2021",
+      "jenisKontrak": "OSP_FO",
+      "batchKontrak": "OSP_FO - 2021",
+      "amandemen": [
+        {
+          "ke": 1,
+          "nomor": "21261/HK.820/TA-370000/05-2023",
+          "tanggal": "31 Mei 2023"
+        },
+        {
+          "ke": 2,
+          "nomor": "22810/HK.820/TA-630000/10-2024",
+          "tanggal": "31 Oktober 2024"
+        },
+        {
+          "ke": 3,
+          "nomor": "20488/HK.820/TA-720000/08-2025",
+          "tanggal": "29 Agustus 2025"
+        },
+        {
+          "ke": 4,
+          "nomor": "21999/HK.820/TA-720000/01-2026",
+          "tanggal": "30 Januari 2026"
+        },
+        {
+          "ke": 5,
+          "nomor": "20536/HK.820/TA-820000/04-2026",
+          "tanggal": "28 April 2026"
+        },
+        {
+          "ke": 6,
+          "nomor": "00170/HK.820/TA-820000/09-2026",
+          "tanggal": "1 September 2026"
+        }
+      ],
+      "klasifikasiSbujk": null,
+      "masaAkhirSbujk": null,
+      "status": "Active"
+    },
+    {
+      "id": 41,
+      "nama": "PT. PRIMA ANUGERAH SANTOSO",
+      "pimpinan": "YULIANI LIMARTA",
+      "jabatan": "DIREKTUR",
+      "alamat": "Jl. Raya Pakal Indah No.16 Blok B-14, Kel. Pakal, Kec. Pakal, Kota Surabaya, Prov. Jawa Timur",
+      "area": "Jawa Timur",
+      "kota": "Kota Surabaya",
+      "kontrak": "00955/HK.810/TA-370000/11-2021",
+      "tanggalKontrak": "01 November 2021",
+      "tahunKontrak": "2021",
+      "jenisKontrak": "OSP_FO",
+      "batchKontrak": "OSP_FO - 2021",
+      "amandemen": [
+        {
+          "ke": 1,
+          "nomor": "21267/HK.820/TA-370000/05-2023",
+          "tanggal": "31 Mei 2023"
+        },
+        {
+          "ke": 2,
+          "nomor": "22817/HK.820/TA-630000/10-2024",
+          "tanggal": "31 Oktober 2024"
+        },
+        {
+          "ke": 3,
+          "nomor": "20494/HK.820/TA-720000/08-2025",
+          "tanggal": "29 Agustus 2025"
+        },
+        {
+          "ke": 4,
+          "nomor": "22004/HK.820/TA-720000/01-2026",
+          "tanggal": "30 Januari 2026"
+        },
+        {
+          "ke": 5,
+          "nomor": "20540/HK.820/TA-820000/04-2026",
+          "tanggal": "28 April 2026"
+        },
+        {
+          "ke": 6,
+          "nomor": "00173/HK.820/TA-820000/09-2026",
+          "tanggal": "1 September 2026"
+        }
+      ],
+      "klasifikasiSbujk": null,
+      "masaAkhirSbujk": null,
+      "status": "Active"
+    },
+    {
+      "id": 42,
+      "nama": "PT. PRIMA SURYA SOLUSINDO",
+      "pimpinan": null,
+      "jabatan": null,
+      "alamat": "Jl. Mannuruki 1 No. 4, Kel. Mannuruki, Kec. Tamalate, Kota Makassar, Prov. Sulawesi Selatan",
+      "area": "Sulawesi Selatan",
+      "kota": "Kota Makassar",
+      "kontrak": "00518/HK.810/TA-370000/12-2021",
+      "tanggalKontrak": "01 Desember 2021",
+      "tahunKontrak": "2021",
+      "jenisKontrak": "OSP_FO",
+      "batchKontrak": "OSP_FO - 2021",
+      "amandemen": [
+        {
+          "ke": 1,
+          "nomor": "21269/HK.820/TA-370000/05-2023",
+          "tanggal": "31 Mei 2023"
+        }
+      ],
+      "klasifikasiSbujk": null,
+      "masaAkhirSbujk": null,
+      "status": "Active"
+    },
+    {
+      "id": 43,
+      "nama": "PT. PURNAMA SINAR GEMILANG",
+      "pimpinan": null,
+      "jabatan": null,
+      "alamat": "Bumi Permata Sudiang Blok B.3 No.16, Desa/Kelurahan Sudiang, Kec. Biringkanaya, Kota Makassar, Provinsi Sulawesi Selatan",
+      "area": "Sulawesi Selatan",
+      "kota": "Kota Makassar",
+      "kontrak": "00521/HK.810/TA-370000/12-2021",
+      "tanggalKontrak": "01 Desember 2021",
+      "tahunKontrak": "2021",
+      "jenisKontrak": "OSP_FO",
+      "batchKontrak": "OSP_FO - 2021",
+      "amandemen": [
+        {
+          "ke": 1,
+          "nomor": "21272/HK.820/TA-370000/05-2023",
+          "tanggal": "31 Mei 2023"
+        }
+      ],
+      "klasifikasiSbujk": null,
+      "masaAkhirSbujk": null,
+      "status": "Active"
+    },
+    {
+      "id": 44,
+      "nama": "PT. PUTERA MANDIRI MAKASSAR",
+      "pimpinan": "LALA KARMILA KALAMANG",
+      "jabatan": "DIREKTUR",
+      "alamat": "Jl. Veteran Selatan Lr. 71 Perum Veteran Regency B3, Kel. Mandala, Kec. Mamajang, Kota Makassar, Provinsi Sulawesi Selatan",
+      "area": "Sulawesi Selatan",
+      "kota": "Kota Makassar",
+      "kontrak": "00956/HK.810/TA-370000/11-2021",
+      "tanggalKontrak": "01 November 2021",
+      "tahunKontrak": "2021",
+      "jenisKontrak": "OSP_FO",
+      "batchKontrak": "OSP_FO - 2021",
+      "amandemen": [
+        {
+          "ke": 1,
+          "nomor": "21273/HK.820/TA-370000/05-2023",
+          "tanggal": "31 Mei 2023"
+        },
+        {
+          "ke": 2,
+          "nomor": "22823/HK.820/TA-630000/10-2024",
+          "tanggal": "31 Oktober 2024"
+        },
+        {
+          "ke": 3,
+          "nomor": "20500/HK.820/TA-720000/08-2025",
+          "tanggal": "29 Agustus 2025"
+        },
+        {
+          "ke": 4,
+          "nomor": "22010/HK.820/TA-720000/01-2026",
+          "tanggal": "30 Januari 2026"
+        },
+        {
+          "ke": 5,
+          "nomor": "20545/HK.820/TA-820000/04-2026",
+          "tanggal": "28 April 2026"
+        },
+        {
+          "ke": 6,
+          "nomor": "00178/HK.820/TA-820000/09-2026",
+          "tanggal": "1 September 2026"
+        }
+      ],
+      "klasifikasiSbujk": null,
+      "masaAkhirSbujk": null,
+      "status": "Active"
+    },
+    {
+      "id": 45,
+      "nama": "PT. SARANA UTAMA MADANI",
+      "pimpinan": null,
+      "jabatan": null,
+      "alamat": "Jl. Pengayoman Komp.Ruko Akik Hijau No.F5, Kota Makassar, Prov. Sulawesi Selatan",
+      "area": "Sulawesi Selatan",
+      "kota": "Kota Makassar",
+      "kontrak": "00986/HK.810/TA-370000/11-2021",
+      "tanggalKontrak": "01 November 2021",
+      "tahunKontrak": "2021",
+      "jenisKontrak": "OSP_FO",
+      "batchKontrak": "OSP_FO - 2021",
+      "amandemen": [
+        {
+          "ke": 1,
+          "nomor": "21307/HK.820/TA-370000/05-2023",
+          "tanggal": "31 Mei 2023"
+        }
+      ],
+      "klasifikasiSbujk": null,
+      "masaAkhirSbujk": null,
+      "status": "Non Active"
+    },
+    {
+      "id": 46,
+      "nama": "PT. SIPAKALEBBI 2",
+      "pimpinan": null,
+      "jabatan": null,
+      "alamat": "Ruko Ambassador No. 9 AB, Kota Makassar, Prov. Sulawesi Selatan",
+      "area": "Sulawesi Selatan",
+      "kota": "Kota Makassar",
+      "kontrak": "00535/HK.810/TA-370000/12-2021",
+      "tanggalKontrak": "01 Desember 2021",
+      "tahunKontrak": "2021",
+      "jenisKontrak": "OSP_FO",
+      "batchKontrak": "OSP_FO - 2021",
+      "amandemen": [
+        {
+          "ke": 1,
+          "nomor": "21321/HK.820/TA-370000/05-2023",
+          "tanggal": "31 Mei 2023"
+        }
+      ],
+      "klasifikasiSbujk": null,
+      "masaAkhirSbujk": null,
+      "status": "Non Active"
+    },
+    {
+      "id": 47,
+      "nama": "PT. SOLUSI AKSES MANDIRI",
+      "pimpinan": null,
+      "jabatan": null,
+      "alamat": "Jl. Kapitan Pattimura No. 124, Kel. Kalumpang, Kec. Kota Ternate Tengah, Ternate, Prov. Maluku Utara",
+      "area": "Maluku Utara",
+      "kota": "Kota Ternate",
+      "kontrak": "00993/HK.810/TA-370000/11-2021",
+      "tanggalKontrak": "01 November 2021",
+      "tahunKontrak": "2021",
+      "jenisKontrak": "OSP_FO",
+      "batchKontrak": "OSP_FO - 2021",
+      "amandemen": [
+        {
+          "ke": 1,
+          "nomor": "21322/HK.820/TA-370000/05-2023",
+          "tanggal": "31 Mei 2023"
+        }
+      ],
+      "klasifikasiSbujk": null,
+      "masaAkhirSbujk": null,
+      "status": "Active"
+    },
+    {
+      "id": 48,
+      "nama": "PT. TRANSFORMASI INDONESIA MADANI",
+      "pimpinan": null,
+      "jabatan": null,
+      "alamat": "Regency Melati Mas Blok F6/23, RT.063/RW.011, Kel. Jelupang, Kota Tangerang Selatan, Prop. Banten",
+      "area": "Banten",
+      "kota": "Kota Tangerang",
+      "kontrak": "00540/HK.810/TA-370000/12-2021",
+      "tanggalKontrak": "01 Desember 2021",
+      "tahunKontrak": "2021",
+      "jenisKontrak": "OSP_FO",
+      "batchKontrak": "OSP_FO - 2021",
+      "amandemen": [
+        {
+          "ke": 1,
+          "nomor": "21349/HK.820/TA-370000/05-2023",
+          "tanggal": "31 Mei 2023"
+        }
+      ],
+      "klasifikasiSbujk": null,
+      "masaAkhirSbujk": null,
+      "status": "Active"
+    },
+    {
+      "id": 49,
+      "nama": "PT. TRIPOLA PANATA",
+      "pimpinan": "WINDARYANI",
+      "jabatan": "DIREKTUR",
+      "alamat": "Jl. Kamboja No. 57, Kel. Bambu Utara, Kec. Pal Merah, Kota Adm. Jakarta Barat, Prov. DKI Jakarta",
+      "area": "DKI Jakarta",
+      "kota": "Kota Adm. Jakarta Barat",
+      "kontrak": "01017/HK.810/TA-370000/11-2021",
+      "tanggalKontrak": "01 November 2021",
+      "tahunKontrak": "2021",
+      "jenisKontrak": "OSP_FO",
+      "batchKontrak": "OSP_FO - 2021",
+      "amandemen": [
+        {
+          "ke": 1,
+          "nomor": "21482/HK.820/TA-370000/05-2023",
+          "tanggal": "31 Mei 2023"
+        },
+        {
+          "ke": 2,
+          "nomor": "22895/HK.820/TA-630000/10-2024",
+          "tanggal": "31 Oktober 2024"
+        },
+        {
+          "ke": 3,
+          "nomor": "20545/HK.820/TA-720000/08-2025",
+          "tanggal": "29 Agustus 2025"
+        },
+        {
+          "ke": 4,
+          "nomor": "22052/HK.820/TA-720000/01-2026",
+          "tanggal": "30 Januari 2026"
+        },
+        {
+          "ke": 5,
+          "nomor": "20585/HK.820/TA-820000/04-2026",
+          "tanggal": "28 April 2026"
+        },
+        {
+          "ke": 6,
+          "nomor": "00209/HK.820/TA-820000/09-2026",
+          "tanggal": "1 September 2026"
+        }
+      ],
+      "klasifikasiSbujk": null,
+      "masaAkhirSbujk": null,
+      "status": "Active"
+    },
+    {
+      "id": 50,
+      "nama": "PT. TRIPUTRA ANDALAN",
+      "pimpinan": null,
+      "jabatan": null,
+      "alamat": "Permata Tangerang Blok FE2 No. 15, Kel. Gelam Jaya, Kec. Pasar Kamis, Kab. Tangerang, Prov. Banten",
+      "area": "Banten",
+      "kota": "Kab. Tangerang",
+      "kontrak": "00543/HK.810/TA-370000/12-2021",
+      "tanggalKontrak": "01 Desember 2021",
+      "tahunKontrak": "2021",
+      "jenisKontrak": "OSP_FO",
+      "batchKontrak": "OSP_FO - 2021",
+      "amandemen": [
+        {
+          "ke": 1,
+          "nomor": "07846/HK.820/TA-370000/09-2022",
+          "tanggal": "07 September 2022"
+        },
+        {
+          "ke": 2,
+          "nomor": "21454/HK.820/TA-370000/05-2023",
+          "tanggal": "31 Mei 2023"
+        }
+      ],
+      "klasifikasiSbujk": null,
+      "masaAkhirSbujk": null,
+      "status": "Active"
+    },
+    {
+      "id": 51,
+      "nama": "PT. VISDAT TEKNIK UTAMA",
+      "pimpinan": "HARUN MUNDE, ST",
+      "jabatan": "DIREKTUR",
+      "alamat": "Jl. DR. J. Leimena No. 85 B, Kel. Manggala, Kec. Manggala, Kota Makassar, Prop. Sulawesi Selatan",
+      "area": "Sulawesi Selatan",
+      "kota": "Kota Makassar",
+      "kontrak": "00547/HK.810/TA-370000/12-2021",
+      "tanggalKontrak": "01 Desember 2021",
+      "tahunKontrak": "2021",
+      "jenisKontrak": "OSP_FO",
+      "batchKontrak": "OSP_FO - 2021",
+      "amandemen": [
+        {
+          "ke": 1,
+          "nomor": "21366/HK.820/TA-370000/05-2023",
+          "tanggal": "31 Mei 2023"
+        },
+        {
+          "ke": 2,
+          "nomor": "22904/HK.820/TA-630000/10-2024",
+          "tanggal": "31 Oktober 2024"
+        },
+        {
+          "ke": 3,
+          "nomor": "20550/HK.820/TA-720000/08-2025",
+          "tanggal": "29 Agustus 2025"
+        },
+        {
+          "ke": 4,
+          "nomor": "22057/HK.820/TA-720000/01-2026",
+          "tanggal": "30 Januari 2026"
+        },
+        {
+          "ke": 5,
+          "nomor": "20589/HK.820/TA-820000/04-2026",
+          "tanggal": "28 April 2026"
+        }
+      ],
+      "klasifikasiSbujk": null,
+      "masaAkhirSbujk": null,
+      "status": "Active"
+    },
+    {
+      "id": 52,
+      "nama": "PT. YOFANKA BERSAMA UTAMA",
+      "pimpinan": null,
+      "jabatan": null,
+      "alamat": "Desa Watutumou Jaga VIII Kec.Kalawat, Kab. Minahasa Utara, Sulawesi Utara",
+      "area": "Sulawesi Utara",
+      "kota": "Kab. Minahasa Utara",
+      "kontrak": "01038/HK.810/TA-370000/11-2021",
+      "tanggalKontrak": "01 November 2021",
+      "tahunKontrak": "2021",
+      "jenisKontrak": "OSP_FO",
+      "batchKontrak": "OSP_FO - 2021",
+      "amandemen": [
+        {
+          "ke": 1,
+          "nomor": "21375/HK.820/TA-370000/05-2023",
+          "tanggal": "31 Mei 2023"
+        }
+      ],
+      "klasifikasiSbujk": null,
+      "masaAkhirSbujk": null,
+      "status": "Active"
+    },
+    {
+      "id": 53,
+      "nama": "PT. ZIDNY AKSES GEMILANG",
+      "pimpinan": null,
+      "jabatan": null,
+      "alamat": "BTN Karangsembung Permai Blok A 1 No.12, Kel. Karangsuwung, Kec. Karangsembung, Kab. Cirebon, Prov. Jawa Barat.",
+      "area": "Jawa Barat",
+      "kota": "Kab. Cirebon",
+      "kontrak": "01040/HK.810/TA-370000/11-2021",
+      "tanggalKontrak": "01 November 2021",
+      "tahunKontrak": "2021",
+      "jenisKontrak": "OSP_FO",
+      "batchKontrak": "OSP_FO - 2021",
+      "amandemen": [
+        {
+          "ke": 1,
+          "nomor": "21379/HK.820/TA-370000/05-2023",
+          "tanggal": "31 Mei 2023"
+        }
+      ],
+      "klasifikasiSbujk": null,
+      "masaAkhirSbujk": null,
+      "status": "Active"
+    },
+    {
+      "id": 54,
+      "nama": "PT. M JUSUF & SONS",
+      "pimpinan": "ARMEIN RUSDIN JUSUF",
+      "jabatan": "DIREKTUR",
+      "alamat": "KOMPLEK FATMAWATI MAS BLOK I NO. 110, CILANDAK, JAKARTA SELATAN",
+      "area": "DKI Jakarta",
+      "kota": "Jakarta Selatan",
+      "kontrak": "00713/HK.810/TA-370000/11-2021",
+      "tanggalKontrak": "01 November 2021",
+      "tahunKontrak": "2021",
+      "jenisKontrak": "OSP_FO",
+      "batchKontrak": "OSP_FO - 2021",
+      "amandemen": [
+        {
+          "ke": 1,
+          "nomor": "21210/HK.820/TA-370000/05-2023",
+          "tanggal": "31 Mei 2023"
+        }
+      ],
+      "klasifikasiSbujk": null,
+      "masaAkhirSbujk": null,
+      "status": "Active"
+    },
+    {
+      "id": 55,
+      "nama": "PT. SPEKTRA TEKNOLOGI NUSANTARA",
+      "pimpinan": "CAHYO WIDYONARKO",
+      "jabatan": "DIREKTUR UTAMA",
+      "alamat": "RUKO SENTRA OFFICE RSO NO 39, BEKASI SELATAN, JAWA BARAT",
+      "area": "Jawa Barat",
+      "kota": "Bekasi Selatan",
+      "kontrak": "00536/HK.810/TA-370000/12-2021",
+      "tanggalKontrak": "01 Desember 2021",
+      "tahunKontrak": "2021",
+      "jenisKontrak": "OSP_FO",
+      "batchKontrak": "OSP_FO - 2021",
+      "amandemen": [
+        {
+          "ke": 1,
+          "nomor": "21324/HK.820/TA-370000/05-2023",
+          "tanggal": "31 Mei 2023"
+        },
+        {
+          "ke": 2,
+          "nomor": "22866/HK.820/TA-630000/10-2024",
+          "tanggal": "31 Oktober 2024"
+        },
+        {
+          "ke": 3,
+          "nomor": "20527/HK.820/TA-720000/08-2025",
+          "tanggal": "29 Agustus 2025"
+        },
+        {
+          "ke": 4,
+          "nomor": "22034/HK.820/TA-720000/01-2026",
+          "tanggal": "30 Januari 2026"
+        },
+        {
+          "ke": 5,
+          "nomor": "20568/HK.820/TA-820000/04-2026",
+          "tanggal": "28 April 2026"
+        },
+        {
+          "ke": 6,
+          "nomor": "00194/HK.820/TA-820000/09-2026",
+          "tanggal": "1 September 2026"
+        }
+      ],
+      "klasifikasiSbujk": null,
+      "masaAkhirSbujk": null,
+      "status": "Active"
+    },
+    {
+      "id": 56,
+      "nama": "PT. SEMERU AGUNG MANDIRI",
+      "pimpinan": "DITA TRI ARIFIANTO",
+      "jabatan": "DIREKTUR",
+      "alamat": "Jl. Jenderal Sutoyo No 18 Lumajang RT. 07/01, Kel. Jogoyudan, Kec. Lumajang, Kab. Lumajang, Jawa Timur,",
+      "area": "Jawa Timur",
+      "kota": "Kab. Lumajang",
+      "kontrak": "00988/HK.810/TA-370000/11-2021",
+      "tanggalKontrak": "01 November 2021",
+      "tahunKontrak": "2021",
+      "jenisKontrak": "OSP_FO",
+      "batchKontrak": "OSP_FO - 2021",
+      "amandemen": [
+        {
+          "ke": 1,
+          "nomor": "21311/HK.820/TA-370000/05-2023",
+          "tanggal": "31 Mei 2023"
+        },
+        {
+          "ke": 2,
+          "nomor": "22853/HK.820/TA-630000/10-2024",
+          "tanggal": "31 Oktober 2024"
+        },
+        {
+          "ke": 3,
+          "nomor": "01363/HK.820/TA-720000/06-2025",
+          "tanggal": "02 Juni 2025"
+        },
+        {
+          "ke": 4,
+          "nomor": "20648/HK.820/TA-720000/08-2025",
+          "tanggal": "29 Agustus 2025"
+        },
+        {
+          "ke": 5,
+          "nomor": "22139/HK.820/TA-720000/01-2026",
+          "tanggal": "30 Januari 2026"
+        },
+        {
+          "ke": 6,
+          "nomor": "20665/HK.820/TA-820000/04-2026",
+          "tanggal": "28 April 2026"
+        },
+        {
+          "ke": 7,
+          "nomor": "00280/HK.820/TA-820000/09-2026",
+          "tanggal": "1 September 2026"
+        }
+      ],
+      "klasifikasiSbujk": null,
+      "masaAkhirSbujk": null,
+      "status": "Active"
+    },
+    {
+      "id": 57,
+      "nama": "PT. CHINA COMSERVICE INDONESIA",
+      "pimpinan": "ZHOU DAO",
+      "jabatan": "DIREKTUR UTAMA",
+      "alamat": "Jl. Jend. Sudirman Kav. 1 Wisma 46 Kota BNI Lt. 11 Unit 11.11-12, Desa/Kelurahan Karet Tengsin, Kec. Tanah Abang, Kota Adm. Jakarta Pusat, Provinsi DKI Jakarta",
+      "area": "DKI Jakarta",
+      "kota": "Kota BNI",
+      "kontrak": "20257/HK.810/TA-630000/05-2025",
+      "tanggalKontrak": "28 Mei 2025",
+      "tahunKontrak": "2025",
+      "jenisKontrak": "OSP_FO",
+      "batchKontrak": "OSP_FO - 2025",
+      "amandemen": [
+        {
+          "ke": 1,
+          "nomor": "20260/HK.820/TA-720000/08-2025",
+          "tanggal": "29 Agustus 2025"
+        },
+        {
+          "ke": 2,
+          "nomor": "21802/HK.820/TA-720000/01-2026",
+          "tanggal": "30 Januari 2026"
+        },
+        {
+          "ke": 3,
+          "nomor": "20354/HK.820/TA-820000/04-2026",
+          "tanggal": "28 April 2026"
+        },
+        {
+          "ke": 4,
+          "nomor": "00027/HK.820/TA-820000/09-2026",
+          "tanggal": "1 September 2026"
+        }
+      ],
+      "klasifikasiSbujk": null,
+      "masaAkhirSbujk": null,
+      "status": "Active"
+    },
+    {
+      "id": 58,
+      "nama": "PT. INNANDA INDAH",
+      "pimpinan": "ANDHY REYNOLD",
+      "jabatan": "DIREKTUR UTAMA",
+      "alamat": "Jl.pahlawan Ruko Golden Boulevard Blok O No.2 BSD City Tangerang 15322 - Indonesia",
+      "area": "Banten",
+      "kota": "Tangerang",
+      "kontrak": "00671/HK.810/TA-370000/11-2021",
+      "tanggalKontrak": "01 November 2021",
+      "tahunKontrak": "2021",
+      "jenisKontrak": "OSP_FO",
+      "batchKontrak": "OSP_FO - 2021",
+      "amandemen": [
+        {
+          "ke": 1,
+          "nomor": "21177/HK.820/TA-370000/05-2023",
+          "tanggal": "31 Mei 2023"
+        },
+        {
+          "ke": 2,
+          "nomor": "22729/HK.820/TA-630000/10-2024",
+          "tanggal": "31 Oktober 2024"
+        },
+        {
+          "ke": 3,
+          "nomor": "20435/HK.820/TA-720000/08-2025",
+          "tanggal": "29 Agustus 2025"
+        },
+        {
+          "ke": 4,
+          "nomor": "21951/HK.820/TA-720000/01-2026",
+          "tanggal": "30 Januari 2026"
+        },
+        {
+          "ke": 5,
+          "nomor": "20490/HK.820/TA-820000/04-2026",
+          "tanggal": "28 April 2026"
+        },
+        {
+          "ke": 6,
+          "nomor": "00133/HK.820/TA-820000/09-2026",
+          "tanggal": "1 September 2026"
+        }
+      ],
+      "klasifikasiSbujk": null,
+      "masaAkhirSbujk": null,
+      "status": "Active"
+    },
+    {
+      "id": 59,
+      "nama": "PT. CAHAYA ANUGERAH INFRASTRUKTUR",
+      "pimpinan": "ROMMY HARTONO THEOS",
+      "jabatan": "DIREKTUR",
+      "alamat": "Jl. Lembeh No. 7, KOTA MAKASSAR, SULAWESI SELATAN.",
+      "area": "Sulawesi Selatan",
+      "kota": "KOTA MAKASSAR",
+      "kontrak": "20255/HK.810/TA-630000/05-2025",
+      "tanggalKontrak": "28 Mei 2025",
+      "tahunKontrak": "2025",
+      "jenisKontrak": "OSP_FO",
+      "batchKontrak": "OSP_FO - 2025",
+      "amandemen": [
+        {
+          "ke": 1,
+          "nomor": "20258/HK.820/TA-720000/08-2025",
+          "tanggal": "29 Agustus 2025"
+        },
+        {
+          "ke": 2,
+          "nomor": "21800/HK.820/TA-720000/01-2026",
+          "tanggal": "30 Januari 2026"
+        },
+        {
+          "ke": 3,
+          "nomor": "20352/HK.820/TA-820000/04-2026",
+          "tanggal": "28 April 2026"
+        },
+        {
+          "ke": 4,
+          "nomor": "00026/HK.820/TA-820000/09-2026",
+          "tanggal": "1 September 2026"
+        }
+      ],
+      "klasifikasiSbujk": null,
+      "masaAkhirSbujk": null,
+      "status": "Active"
+    }
+  ]
+}

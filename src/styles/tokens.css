@@ -1,0 +1,83 @@
+:root,
+[data-theme="light"] {
+  --bg-canvas: #f5f7f6;
+  --bg-surface: #ffffff;
+  --bg-subtle: #f0f4f2;
+  --bg-hover: #edf3f0;
+  --border-default: #d8dfdc;
+  --border-subtle: #e6ece9;
+  --ink-primary: #14201c;
+  --ink-secondary: #5c6b66;
+  --accent: #1f6f5c;
+  --accent-hover: #175849;
+  --accent-active: #12473b;
+  --accent-soft: #ddefe8;
+  --accent-soft-ink: #1f6f5c;
+  --accent-on-solid: #ffffff;
+  --accent-line-secondary: #6fb09b;
+  --chart-area-top: rgba(31, 111, 92, 0.16);
+  --chart-area-bottom: rgba(31, 111, 92, 0.02);
+  --chart-grid: #e3e9e6;
+  --chart-blue: #52bbe2;
+  --chart-blue-soft: #ddefe8;
+  --chart-amber: #f2a541;
+  --badge-ok-bg: #ddefe8;
+  --badge-ok-ink: #1f6f5c;
+  --badge-warn-bg: #fcefd9;
+  --badge-warn-ink: #8a5a0b;
+  --badge-alert-bg: #fbe9e4;
+  --badge-alert-ink: #b4472e;
+  --backdrop: rgba(15, 23, 20, 0.45);
+  --shadow-card: 0 1px 2px rgba(20, 32, 28, 0.03);
+  --shadow-card-hover: 0 6px 16px rgba(20, 32, 28, 0.07);
+  --shadow-elevated: 0 16px 40px rgba(20, 32, 28, 0.16);
+  color-scheme: light;
+}
+
+[data-theme="dark"] {
+  --bg-canvas: #0e1513;
+  --bg-surface: #16201d;
+  --bg-subtle: #1d2a26;
+  --bg-hover: #23332e;
+  --border-default: #2d3f39;
+  --border-subtle: #24332e;
+  --ink-primary: #eef3f1;
+  --ink-secondary: #a3b5ae;
+  --accent: #4cc9a9;
+  --accent-hover: #3ab797;
+  --accent-active: #2fa385;
+  --accent-soft: #1b3930;
+  --accent-soft-ink: #7be2c7;
+  --accent-on-solid: #0c231d;
+  --accent-line-secondary: #68b8a2;
+  --chart-area-top: rgba(76, 201, 169, 0.24);
+  --chart-area-bottom: rgba(76, 201, 169, 0.02);
+  --chart-grid: #24332e;
+  --chart-blue: #60c6ec;
+  --chart-blue-soft: #26483e;
+  --chart-amber: #f4b258;
+  --badge-ok-bg: #1b3930;
+  --badge-ok-ink: #7be2c7;
+  --badge-warn-bg: #3a2c14;
+  --badge-warn-ink: #f7c77a;
+  --badge-alert-bg: #3c1e18;
+  --badge-alert-ink: #f5a391;
+  --backdrop: rgba(5, 10, 8, 0.68);
+  --shadow-card: 0 1px 2px rgba(0, 0, 0, 0.24);
+  --shadow-card-hover: 0 6px 16px rgba(0, 0, 0, 0.34);
+  --shadow-elevated: 0 16px 40px rgba(0, 0, 0, 0.48);
+  color-scheme: dark;
+}
+
+:root {
+  --font-sans: "Inter Variable", "Inter", system-ui, -apple-system, sans-serif;
+  --radius-card: 20px;
+  --radius-account: 16px;
+  --radius-control: 14px;
+  --radius-nav: 12px;
+  --radius-pill: 999px;
+  --sidebar-width: 248px;
+  --sidebar-collapsed-width: 76px;
+  --transition-fast: 150ms ease;
+  --transition-med: 220ms cubic-bezier(0.22, 1, 0.36, 1);
+}
