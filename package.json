@@ -6,6 +6,7 @@
     "sync-data": "python3 scripts/extract_data.py",
     "dev": "vite --port 5173 --host 127.0.0.1",
     "build": "npm run sync-data && vite build",
+    "build:standalone": "npm run build && python3 scripts/build_standalone.py",
     "preview": "vite preview --port 4173 --host 127.0.0.1 --strictPort"
   },
   "dependencies": {
