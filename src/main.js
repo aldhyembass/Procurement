@@ -9,6 +9,8 @@ import { renderDrawer, renderSidebar } from './components/sidebar.js';
 import { renderErrorState, renderLoadingState } from './components/states.js';
 import { renderTopbar } from './components/topbar.js';
 import { downloadCsv } from './utils/exportCsv.js';
+import { applyKhsOverrides } from './utils/khsStore.js';
+import { applyMitraOverrides, recomputeMitraMeta } from './utils/mitraStore.js';
 import {
   getDashboardExportPayload,
   renderDashboardPage
@@ -41,15 +43,18 @@ const state = {
     area: '',
     status: ''
   },
+  mitraSelectedIds: new Set(),
   khsFilters: {
     sheetId: 'KHS MEI26',
     paket: 'Paket-9',
     jenis: '',
     satuan: '',
-    matRange: '',
-    jasaRange: ''
+    matQuery: '',
+    jasaQuery: ''
   }
 };
+
+let builtinKhsSheets = [];
 
 const appEl = document.getElementById('app');
 const sidebarEl = document.getElementById('sidebar');
@@ -133,9 +138,10 @@ function pageMetaForRoute(route) {
     return {
       docTitle: 'Procurement | Mitra',
       title: 'Mitra',
-      subtitleHtml: total
-        ? `Data Mitra Kerja PT. Telkom Akses - ${total} mitra terdaftar`
-        : 'Data Mitra Kerja PT. Telkom Akses',
+      subtitleHtml:
+        typeof total === 'number'
+          ? `Data Mitra Kerja PT. Telkom Akses - ${total} mitra terdaftar`
+          : 'Data Mitra Kerja PT. Telkom Akses',
       searchPlaceholder: 'Cari mitra, kontrak, area'
     };
   }
@@ -314,7 +320,68 @@ const pageCallbacks = {
   rerenderPage: () => renderPage(),
   syncTopbarSearch,
   updateSubtitle,
-  showToast
+  showToast,
+  onMitraUpdated: (updatedMitra) => {
+    if (!state.mitraData) return;
+    const idx = state.mitraData.items.findIndex((item) => item.id === updatedMitra.id);
+    if (idx !== -1) {
+      state.mitraData.items[idx] = { ...updatedMitra };
+      recomputeMitraMeta(state.mitraData);
+      renderAll();
+    }
+  },
+  onMitraCreated: (newMitra, persisted) => {
+    if (!state.mitraData || !newMitra) return;
+    state.mitraData.items.unshift({ ...newMitra });
+    recomputeMitraMeta(state.mitraData);
+    renderAll();
+    showToast(
+      persisted
+        ? `Mitra "${newMitra.nama}" berhasil ditambahkan.`
+        : `Mitra "${newMitra.nama}" ditambahkan untuk sesi ini (penyimpanan lokal browser terbatas).`
+    );
+  },
+  onMitraDeleted: (deletedIds, deletedNames = []) => {
+    if (!state.mitraData) return;
+    const idSet = new Set((Array.isArray(deletedIds) ? deletedIds : [deletedIds]).map(Number));
+    state.mitraData.items = state.mitraData.items.filter((item) => !idSet.has(Number(item.id)));
+    for (const id of idSet) {
+      state.mitraSelectedIds.delete(id);
+    }
+    recomputeMitraMeta(state.mitraData);
+    if (
+      state.mitraFilters.area &&
+      !state.mitraData.meta.areas.includes(state.mitraFilters.area)
+    ) {
+      state.mitraFilters.area = '';
+    }
+    if (
+      state.mitraFilters.batchKontrak &&
+      !state.mitraData.meta.contractBatches.includes(state.mitraFilters.batchKontrak)
+    ) {
+      state.mitraFilters.batchKontrak = '';
+    }
+    renderAll();
+    const msg =
+      idSet.size === 1 && deletedNames[0]
+        ? `Mitra "${deletedNames[0]}" berhasil dihapus.`
+        : `${idSet.size} mitra berhasil dihapus.`;
+    showToast(msg);
+  },
+  onKhsChanged: () => {
+    renderAll();
+  },
+  onResetBuiltinKhs: (periodId) => {
+    if (!state.khsData) return;
+    const base = builtinKhsSheets.find((s) => s.id === periodId);
+    if (!base) return;
+    const clone = JSON.parse(JSON.stringify(base));
+    const idx = state.khsData.sheets.findIndex((s) => s.id === periodId);
+    if (idx !== -1) {
+      state.khsData.sheets[idx] = clone;
+      applyKhsOverrides(state.khsData).then(() => renderAll());
+    }
+  }
 };
 
 function renderPage() {
@@ -375,7 +442,10 @@ async function loadData() {
       throw new Error(`Status respons tidak valid (Mitra: ${mitraRes.status}, KHS: ${khsRes.status}).`);
     }
     state.mitraData = await mitraRes.json();
+    applyMitraOverrides(state.mitraData);
     state.khsData = await khsRes.json();
+    builtinKhsSheets = JSON.parse(JSON.stringify(state.khsData.sheets));
+    await applyKhsOverrides(state.khsData);
     state.loading = false;
     renderAll();
   } catch (err) {

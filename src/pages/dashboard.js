@@ -363,7 +363,11 @@ export function renderDashboardPage(container, state, callbacks) {
       const kw = btn.dataset.openMitra.toUpperCase();
       const found = state.mitraData?.items.find((m) => m.nama.toUpperCase().includes(kw));
       if (found) {
-        openMitraDetailModal(found, callbacks.showToast);
+        openMitraDetailModal(found, {
+          onToast: callbacks.showToast,
+          onMitraUpdated: callbacks.onMitraUpdated,
+          onMitraDeleted: callbacks.onMitraDeleted
+        });
       } else {
         callbacks.showToast('Detail mitra belum tersedia pada data Excel.');
       }

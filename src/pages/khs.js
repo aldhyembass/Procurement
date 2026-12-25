@@ -1,20 +1,48 @@
-import { openKhsDetailModal } from '../components/modal.js';
+import { openKhsDetailModal, openKhsManagerModal } from '../components/modal.js';
 import { iconSpan } from '../components/icons.js';
 import { renderEmptyState } from '../components/states.js';
 import { escapeHtml, formatNumber } from '../utils/format.js';
+import { formatValidityRange } from '../utils/khsStore.js';
 import { bindSortableTable, sortHeaderCell } from '../utils/sort.js';
 
 const INITIAL_RENDER_LIMIT = 250;
 let sentinelObserver = null;
 
-function matchPriceRange(value, rule) {
-  if (!rule) return true;
-  if (rule === 'has') return value !== null && value > 0;
-  if (rule === 'empty') return value === null;
-  if (rule === 'lt50') return value !== null && value < 50000;
-  if (rule === '50to500') return value !== null && value >= 50000 && value <= 500000;
-  if (rule === 'gt500') return value !== null && value > 500000;
-  return true;
+function parseCleanNumber(raw) {
+  const digits = String(raw || '').replace(/rp\.?\s*/i, '').replace(/[.,\s]/g, '');
+  if (!/^\d+$/.test(digits)) return null;
+  return Number(digits);
+}
+
+export function matchNumericPrice(value, rawQuery) {
+  const q = String(rawQuery || '').trim();
+  if (!q) return true;
+  if (q === '-' || q === '0') return value === null;
+
+  const rangeMatch = q.match(/^([\d.,\s]+)\s*-\s*([\d.,\s]+)$/);
+  if (rangeMatch) {
+    const min = parseCleanNumber(rangeMatch[1]);
+    const max = parseCleanNumber(rangeMatch[2]);
+    if (min !== null && max !== null) {
+      return value !== null && value >= min && value <= max;
+    }
+  }
+
+  const cmpMatch = q.match(/^(>=|<=|>|<|=)\s*(.+)$/);
+  if (cmpMatch) {
+    const op = cmpMatch[1];
+    const target = parseCleanNumber(cmpMatch[2]);
+    if (target === null || value === null) return false;
+    if (op === '>=') return value >= target;
+    if (op === '<=') return value <= target;
+    if (op === '>') return value > target;
+    if (op === '<') return value < target;
+    return value === target;
+  }
+
+  const digits = q.replace(/[^\d]/g, '');
+  if (!digits) return true;
+  return value !== null && String(value).includes(digits);
 }
 
 export function getActiveKhsSheet(state) {
@@ -26,14 +54,14 @@ export function getFilteredKhsItems(state) {
   const sheet = getActiveKhsSheet(state);
   if (!sheet) return [];
   const q = state.search.khs.trim().toLowerCase();
-  const { paket, jenis, satuan, matRange, jasaRange } = state.khsFilters;
+  const { paket, jenis, satuan, matQuery, jasaQuery } = state.khsFilters;
 
   return sheet.items.filter((item) => {
     if (jenis && item.jenis !== jenis) return false;
     if (satuan && item.satuan !== satuan) return false;
     const price = item.prices[paket] || { material: null, jasa: null };
-    if (!matchPriceRange(price.material, matRange)) return false;
-    if (!matchPriceRange(price.jasa, jasaRange)) return false;
+    if (!matchNumericPrice(price.material, matQuery)) return false;
+    if (!matchNumericPrice(price.jasa, jasaQuery)) return false;
     if (!q) return true;
     return (
       item.designator.toLowerCase().includes(q) ||
@@ -69,7 +97,7 @@ export function getKhsExportPayload(state) {
       'Designator Material',
       'Designator Jasa',
       'Uraian Pekerjaan',
-      'Jenis',
+      'Pekerjaan',
       'Satuan',
       `Harga Material (${paket})`,
       `Harga Jasa (${paket})`
@@ -82,12 +110,14 @@ function buildKhsRowHtml(item, paket) {
   const price = item.prices[paket] || { material: null, jasa: null };
   const matDisplay = price.material !== null ? formatNumber(price.material) : '-';
   const jasaDisplay = price.jasa !== null ? formatNumber(price.jasa) : '-';
+  const isReimbursed = Boolean(item.reimburseByPaket?.[paket]?.reimburse);
+  const reimburseBadge = isReimbursed ? `<span class="khs-inline-badge">Reimburse</span>` : '';
   return `
     <tr>
       <td class="khs-des-cell">
         <button type="button" class="row-link-btn" data-khs-id="${escapeHtml(item.id)}">
           ${escapeHtml(item.designator)}
-        </button>
+        </button>${reimburseBadge}
         <span class="khs-des-sub">${escapeHtml(item.jenis)}</span>
       </td>
       <td class="khs-uraian-cell">${escapeHtml(item.uraian)}</td>
@@ -95,17 +125,6 @@ function buildKhsRowHtml(item, paket) {
       <td class="align-right tabular-nums" data-value="${price.material ?? -1}">${matDisplay}</td>
       <td class="align-right tabular-nums" data-value="${price.jasa ?? -1}">${jasaDisplay}</td>
     </tr>
-  `;
-}
-
-function priceRangeOptions(placeholder) {
-  return `
-    <option value="">${placeholder}</option>
-    <option value="has">Ada Harga</option>
-    <option value="empty">Tanpa Harga (-)</option>
-    <option value="lt50">&lt; Rp 50.000</option>
-    <option value="50to500">Rp 50.000 - Rp 500.000</option>
-    <option value="gt500">&gt; Rp 500.000</option>
   `;
 }
 
@@ -125,10 +144,12 @@ export function renderKhsPage(container, state, callbacks) {
       : activeSheet.pakets[0];
   }
 
-  const { paket, jenis, satuan, matRange, jasaRange } = state.khsFilters;
+  const { paket, jenis, satuan, matQuery, jasaQuery } = state.khsFilters;
   const q = state.search.khs;
-  const hasFilter = Boolean(q.trim() || jenis || satuan || matRange || jasaRange);
+  const hasFilter = Boolean(q.trim() || jenis || satuan || matQuery.trim() || jasaQuery.trim());
   const paketDesc = khsMeta.paketMeta[paket] || '';
+  const sourceFile = activeSheet.sourceFile || khsMeta.sourceFile;
+  const validityText = formatValidityRange(activeSheet);
 
   const paketOptions = activeSheet.pakets
     .map((p) => `<option value="${escapeHtml(p)}" ${p === paket ? 'selected' : ''}>${escapeHtml(p)}</option>`)
@@ -165,6 +186,10 @@ export function renderKhsPage(container, state, callbacks) {
           ${iconSpan('chevronDown', 'filter-select-chevron')}
         </div>
 
+        <button type="button" class="btn btn-secondary" id="khs-edit-btn">
+          ${iconSpan('edit')}Edit KHS
+        </button>
+
         <span class="panel-meta">${escapeHtml(paketDesc)}</span>
       </div>
 
@@ -184,9 +209,9 @@ export function renderKhsPage(container, state, callbacks) {
 
         <div class="filter-control filter-select-wrap ${jenis ? 'is-active' : ''}">
           ${iconSpan('filter')}
-          <label class="sr-only" for="khs-filter-jenis">Jenis Kontrak</label>
-          <select id="khs-filter-jenis" class="filter-select">
-            <option value="">Jenis Kontrak</option>
+          <label class="sr-only" for="khs-filter-jenis">Pekerjaan</label>
+          <select id="khs-filter-jenis" class="filter-select" aria-label="Pekerjaan">
+            <option value="">Pekerjaan</option>
             ${jenisOptions}
           </select>
           ${iconSpan('chevronDown', 'filter-select-chevron')}
@@ -195,29 +220,47 @@ export function renderKhsPage(container, state, callbacks) {
         <div class="filter-control filter-select-wrap ${satuan ? 'is-active' : ''}">
           ${iconSpan('filter')}
           <label class="sr-only" for="khs-filter-satuan">Satuan</label>
-          <select id="khs-filter-satuan" class="filter-select">
+          <select id="khs-filter-satuan" class="filter-select" aria-label="Satuan">
             <option value="">Satuan</option>
             ${satuanOptions}
           </select>
           ${iconSpan('chevronDown', 'filter-select-chevron')}
         </div>
 
-        <div class="filter-control filter-select-wrap ${matRange ? 'is-active' : ''}">
+        <div class="filter-control filter-price ${matQuery.trim() ? 'is-active' : ''}">
           ${iconSpan('filter')}
-          <label class="sr-only" for="khs-filter-mat">Harga Material</label>
-          <select id="khs-filter-mat" class="filter-select">
-            ${priceRangeOptions('H. Material')}
-          </select>
-          ${iconSpan('chevronDown', 'filter-select-chevron')}
+          <label class="sr-only" for="khs-filter-mat">Filter Harga Material (angka)</label>
+          <input
+            id="khs-filter-mat"
+            class="filter-input filter-input-price tabular-nums"
+            type="text"
+            inputmode="numeric"
+            value="${escapeHtml(matQuery)}"
+            placeholder="H. Material"
+            title="Ketik angka (contoh: 7140), rentang (10000-50000), >500000, atau -"
+            autocomplete="off"
+          />
+          <button type="button" class="search-clear" id="khs-clear-mat" aria-label="Hapus filter Harga Material" ${matQuery.trim() ? '' : 'hidden'}>
+            ${iconSpan('close')}
+          </button>
         </div>
 
-        <div class="filter-control filter-select-wrap ${jasaRange ? 'is-active' : ''}">
+        <div class="filter-control filter-price ${jasaQuery.trim() ? 'is-active' : ''}">
           ${iconSpan('filter')}
-          <label class="sr-only" for="khs-filter-jasa">Harga Jasa</label>
-          <select id="khs-filter-jasa" class="filter-select">
-            ${priceRangeOptions('H. Jasa')}
-          </select>
-          ${iconSpan('chevronDown', 'filter-select-chevron')}
+          <label class="sr-only" for="khs-filter-jasa">Filter Harga Jasa (angka)</label>
+          <input
+            id="khs-filter-jasa"
+            class="filter-input filter-input-price tabular-nums"
+            type="text"
+            inputmode="numeric"
+            value="${escapeHtml(jasaQuery)}"
+            placeholder="H. Jasa"
+            title="Ketik angka (contoh: 3560), rentang (10000-50000), >500000, atau -"
+            autocomplete="off"
+          />
+          <button type="button" class="search-clear" id="khs-clear-jasa" aria-label="Hapus filter Harga Jasa" ${jasaQuery.trim() ? '' : 'hidden'}>
+            ${iconSpan('close')}
+          </button>
         </div>
 
         <button type="button" class="btn btn-secondary" id="khs-reset-btn" ${hasFilter ? '' : 'hidden'}>${iconSpan('reset')}Reset</button>
@@ -226,7 +269,9 @@ export function renderKhsPage(container, state, callbacks) {
 
     <div class="result-summary-bar">
       <p id="khs-result-count" role="status" aria-live="polite" class="tabular-nums"></p>
-      <span>Sumber: ${escapeHtml(khsMeta.sourceFile)} (${escapeHtml(activeSheet.id)})</span>
+      <span class="khs-validity-meta">
+        Berlaku: <strong>${escapeHtml(validityText)}</strong> | Sumber: ${escapeHtml(sourceFile)} (${escapeHtml(activeSheet.id)})
+      </span>
     </div>
 
     <section class="card table-card">
@@ -239,11 +284,20 @@ export function renderKhsPage(container, state, callbacks) {
     </section>
   `;
 
-  container.querySelector('#khs-filter-mat').value = matRange;
-  container.querySelector('#khs-filter-jasa').value = jasaRange;
-
   const tableHost = container.querySelector('#khs-table-container');
   const countEl = container.querySelector('#khs-result-count');
+  const resetBtn = container.querySelector('#khs-reset-btn');
+
+  const syncResetVisibility = () => {
+    if (!resetBtn) return;
+    resetBtn.hidden = !Boolean(
+      state.search.khs.trim() ||
+        state.khsFilters.jenis ||
+        state.khsFilters.satuan ||
+        state.khsFilters.matQuery.trim() ||
+        state.khsFilters.jasaQuery.trim()
+    );
+  };
 
   const openDetail = (id) => {
     const found = activeSheet.items.find((item) => item.id === id);
@@ -253,7 +307,10 @@ export function renderKhsPage(container, state, callbacks) {
       activeSheet,
       activePaket: state.khsFilters.paket,
       allSheets,
-      paketMeta: khsMeta.paketMeta
+      paketMeta: khsMeta.paketMeta,
+      onKhsUpdated: () => {
+        renderTableOnly();
+      }
     });
   };
 
@@ -261,8 +318,8 @@ export function renderKhsPage(container, state, callbacks) {
     state.search.khs = '';
     state.khsFilters.jenis = '';
     state.khsFilters.satuan = '';
-    state.khsFilters.matRange = '';
-    state.khsFilters.jasaRange = '';
+    state.khsFilters.matQuery = '';
+    state.khsFilters.jasaQuery = '';
     callbacks.syncTopbarSearch('');
     callbacks.rerenderPage();
   };
@@ -283,7 +340,7 @@ export function renderKhsPage(container, state, callbacks) {
     if (!filtered.length) {
       tableHost.innerHTML = renderEmptyState({
         title: 'Tidak ada item harga satuan yang cocok',
-        reason: 'Ubah kata kunci designator atau reset filter jenis, satuan, maupun rentang harga.',
+        reason: 'Ubah kata kunci designator atau reset filter pekerjaan, satuan, maupun angka harga.',
         actionLabel: 'Reset Filter KHS',
         actionId: 'khs-empty-reset'
       });
@@ -387,21 +444,28 @@ export function renderKhsPage(container, state, callbacks) {
     callbacks.rerenderPage();
   });
 
+  container.querySelector('#khs-edit-btn')?.addEventListener('click', () => {
+    openKhsManagerModal(state.khsData, activeSheet.id, {
+      onSelectPeriod: (periodId) => {
+        state.khsFilters.sheetId = periodId;
+        state.khsFilters.jenis = '';
+        state.khsFilters.satuan = '';
+      },
+      onKhsChanged: () => {
+        callbacks.onKhsChanged?.();
+      },
+      onResetBuiltin: (periodId) => {
+        callbacks.onResetBuiltinKhs?.(periodId);
+      }
+    });
+  });
+
   const searchInput = container.querySelector('#khs-filter-search');
-  const resetBtn = container.querySelector('#khs-reset-btn');
   searchInput.addEventListener('input', () => {
     state.search.khs = searchInput.value;
     callbacks.syncTopbarSearch(searchInput.value);
     searchInput.closest('.filter-control').classList.toggle('is-active', Boolean(searchInput.value.trim()));
-    if (resetBtn) {
-      resetBtn.hidden = !Boolean(
-        state.search.khs.trim() ||
-          state.khsFilters.jenis ||
-          state.khsFilters.satuan ||
-          state.khsFilters.matRange ||
-          state.khsFilters.jasaRange
-      );
-    }
+    syncResetVisibility();
     renderTableOnly();
   });
 
@@ -415,14 +479,34 @@ export function renderKhsPage(container, state, callbacks) {
     callbacks.rerenderPage();
   });
 
-  container.querySelector('#khs-filter-mat').addEventListener('change', (e) => {
-    state.khsFilters.matRange = e.target.value;
-    callbacks.rerenderPage();
+  const matInput = container.querySelector('#khs-filter-mat');
+  const clearMatBtn = container.querySelector('#khs-clear-mat');
+  matInput.addEventListener('input', () => {
+    state.khsFilters.matQuery = matInput.value;
+    matInput.closest('.filter-control').classList.toggle('is-active', Boolean(matInput.value.trim()));
+    clearMatBtn.hidden = !matInput.value.trim();
+    syncResetVisibility();
+    renderTableOnly();
+  });
+  clearMatBtn.addEventListener('click', () => {
+    matInput.value = '';
+    matInput.dispatchEvent(new Event('input'));
+    matInput.focus();
   });
 
-  container.querySelector('#khs-filter-jasa').addEventListener('change', (e) => {
-    state.khsFilters.jasaRange = e.target.value;
-    callbacks.rerenderPage();
+  const jasaInput = container.querySelector('#khs-filter-jasa');
+  const clearJasaBtn = container.querySelector('#khs-clear-jasa');
+  jasaInput.addEventListener('input', () => {
+    state.khsFilters.jasaQuery = jasaInput.value;
+    jasaInput.closest('.filter-control').classList.toggle('is-active', Boolean(jasaInput.value.trim()));
+    clearJasaBtn.hidden = !jasaInput.value.trim();
+    syncResetVisibility();
+    renderTableOnly();
+  });
+  clearJasaBtn.addEventListener('click', () => {
+    jasaInput.value = '';
+    jasaInput.dispatchEvent(new Event('input'));
+    jasaInput.focus();
   });
 
   container.querySelector('#khs-reset-btn')?.addEventListener('click', resetFilters);

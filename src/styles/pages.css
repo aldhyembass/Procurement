@@ -333,6 +333,35 @@
   letter-spacing: 0.02em;
 }
 
+.filter-control.filter-price {
+  flex: 0 1 180px;
+  min-width: 152px;
+  padding-right: 8px;
+}
+
+.filter-input-price {
+  font-size: 0.875rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.khs-validity-meta {
+  font-size: 0.8125rem;
+  color: var(--ink-secondary);
+}
+
+.khs-inline-badge {
+  display: inline-flex;
+  align-items: center;
+  margin-left: 6px;
+  padding: 1px 7px;
+  border-radius: var(--radius-pill);
+  background: var(--badge-ok-bg);
+  color: var(--badge-ok-ink);
+  font-size: 0.6875rem;
+  font-weight: 600;
+  vertical-align: middle;
+}
+
 .boq-calc-box {
   padding: 16px;
   border-radius: var(--radius-nav);
@@ -483,6 +512,20 @@
   }
 }
 
+.mitra-card-heading-group {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.mitra-toolbar-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
 @media (max-width: 679px) {
   .kpi-grid,
   .source-bridge-grid,
@@ -492,5 +535,13 @@
 
   .panel-card {
     padding: 16px;
+  }
+
+  .mitra-toolbar-actions {
+    width: 100%;
+  }
+
+  .mitra-toolbar-actions > .btn {
+    flex: 1 1 auto;
   }
 }

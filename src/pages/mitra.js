@@ -1,7 +1,12 @@
-import { openMitraDetailModal } from '../components/modal.js';
+import {
+  openAddMitraModal,
+  openConfirmDeleteModal,
+  openMitraDetailModal
+} from '../components/modal.js';
 import { iconSpan } from '../components/icons.js';
 import { renderEmptyState } from '../components/states.js';
 import { escapeHtml } from '../utils/format.js';
+import { deleteMitraRecords } from '../utils/mitraStore.js';
 import { bindSortableTable, sortHeaderCell } from '../utils/sort.js';
 
 export function getFilteredMitra(state) {
@@ -35,6 +40,8 @@ export function getMitraExportPayload(state) {
     m.tanggalKontrak,
     m.pimpinan || '',
     m.jabatan || '',
+    m.klasifikasiSbujk || '',
+    m.masaAkhirSbujk || '',
     m.amandemen.length,
     m.alamat
   ]);
@@ -50,6 +57,8 @@ export function getMitraExportPayload(state) {
       'Tanggal Kontrak',
       'Nama Pimpinan',
       'Jabatan Pimpinan',
+      'Klasifikasi SBUJK',
+      'Masa Akhir SBUJK',
       'Jumlah Amandemen',
       'Alamat'
     ],
@@ -57,12 +66,24 @@ export function getMitraExportPayload(state) {
   };
 }
 
-function buildMitraRowsHtml(filtered) {
+function buildMitraRowsHtml(filtered, selectedIds) {
   return filtered
     .map((m) => {
       const badgeClass = m.status === 'Active' ? 'badge-ok' : 'badge-warn';
+      const isSelected = selectedIds.has(Number(m.id));
       return `
-        <tr>
+        <tr class="${isSelected ? 'is-selected' : ''}" data-row-mitra-id="${m.id}">
+          <td class="col-select">
+            <label class="table-check-label">
+              <input
+                type="checkbox"
+                class="checkbox-native mitra-row-check"
+                data-select-mitra-id="${m.id}"
+                aria-label="Pilih ${escapeHtml(m.nama)}"
+                ${isSelected ? 'checked' : ''}
+              />
+            </label>
+          </td>
           <td>
             <div class="mitra-name-cell">
               <button type="button" class="row-link-btn mitra-primary-name" data-mitra-id="${m.id}">
@@ -78,9 +99,19 @@ function buildMitraRowsHtml(filtered) {
           <td>${escapeHtml(m.area)}</td>
           <td><span class="badge ${badgeClass}">${escapeHtml(m.status)}</span></td>
           <td class="align-right">
-            <button type="button" class="table-action-link" data-mitra-id="${m.id}">
-              Detail
-            </button>
+            <div class="table-row-actions">
+              <button type="button" class="table-action-link" data-mitra-id="${m.id}">
+                Detail
+              </button>
+              <button
+                type="button"
+                class="table-action-danger"
+                data-delete-mitra-id="${m.id}"
+                aria-label="Hapus ${escapeHtml(m.nama)}"
+              >
+                ${iconSpan('trash')}Hapus
+              </button>
+            </div>
           </td>
         </tr>
       `;
@@ -89,6 +120,10 @@ function buildMitraRowsHtml(filtered) {
 }
 
 export function renderMitraPage(container, state, callbacks) {
+  if (!(state.mitraSelectedIds instanceof Set)) {
+    state.mitraSelectedIds = new Set();
+  }
+
   const meta = state.mitraData.meta;
   const { batchKontrak, area, status } = state.mitraFilters;
   const q = state.search.mitra;
@@ -167,7 +202,25 @@ export function renderMitraPage(container, state, callbacks) {
 
     <section class="card table-card" id="mitra-table-card">
       <div class="table-card-header">
-        <h2 class="table-card-title" id="mitra-table-heading">List Mitra</h2>
+        <div class="mitra-card-heading-group">
+          <h2 class="table-card-title" id="mitra-table-heading">List Mitra</h2>
+          <span class="badge badge-ok tabular-nums" id="mitra-selected-badge" hidden>0 dipilih</span>
+          <button type="button" class="btn-compact" id="mitra-clear-selection-btn" hidden>Batal pilih</button>
+        </div>
+        <div class="mitra-toolbar-actions">
+          <button
+            type="button"
+            class="btn btn-danger"
+            id="mitra-bulk-delete-btn"
+            disabled
+            title="Pilih minimal satu mitra terlebih dahulu"
+          >
+            ${iconSpan('trash')}Hapus Mitra
+          </button>
+          <button type="button" class="btn btn-primary" id="mitra-add-btn">
+            ${iconSpan('plus')}Tambah Mitra
+          </button>
+        </div>
       </div>
       <p class="sr-only" role="status" id="mitra-sort-status"></p>
       <div id="mitra-table-container"></div>
@@ -176,15 +229,133 @@ export function renderMitraPage(container, state, callbacks) {
 
   const tableHost = container.querySelector('#mitra-table-container');
   const countEl = container.querySelector('#mitra-result-count');
+  const selectedBadgeEl = container.querySelector('#mitra-selected-badge');
+  const clearSelectionBtn = container.querySelector('#mitra-clear-selection-btn');
+  const bulkDeleteBtn = container.querySelector('#mitra-bulk-delete-btn');
 
-  const bindRowButtons = () => {
+  const openAddDialog = () => {
+    openAddMitraModal({
+      existingItems: state.mitraData.items,
+      areas: meta.areas,
+      onMitraCreated: callbacks.onMitraCreated
+    });
+  };
+
+  const syncSelectionUi = (visibleRows) => {
+    const validIds = new Set(state.mitraData.items.map((item) => Number(item.id)));
+    for (const id of [...state.mitraSelectedIds]) {
+      if (!validIds.has(Number(id))) {
+        state.mitraSelectedIds.delete(id);
+      }
+    }
+
+    const totalSelected = state.mitraSelectedIds.size;
+    const visibleSelected = visibleRows.filter((row) =>
+      state.mitraSelectedIds.has(Number(row.id))
+    ).length;
+
+    const selectAllEl = tableHost.querySelector('#mitra-select-all');
+    if (selectAllEl) {
+      selectAllEl.disabled = visibleRows.length === 0;
+      selectAllEl.checked = visibleRows.length > 0 && visibleSelected === visibleRows.length;
+      selectAllEl.indeterminate =
+        visibleSelected > 0 && visibleSelected < visibleRows.length;
+    }
+
+    if (selectedBadgeEl) {
+      selectedBadgeEl.hidden = totalSelected === 0;
+      selectedBadgeEl.textContent = `${totalSelected} dipilih`;
+    }
+    if (clearSelectionBtn) {
+      clearSelectionBtn.hidden = totalSelected === 0;
+    }
+    if (bulkDeleteBtn) {
+      bulkDeleteBtn.disabled = totalSelected === 0;
+      bulkDeleteBtn.title =
+        totalSelected === 0
+          ? 'Pilih minimal satu mitra terlebih dahulu'
+          : `Hapus ${totalSelected} mitra terpilih`;
+      bulkDeleteBtn.innerHTML =
+        totalSelected > 0
+          ? `${iconSpan('trash')}Hapus Terpilih (${totalSelected})`
+          : `${iconSpan('trash')}Hapus Mitra`;
+    }
+  };
+
+  const confirmAndDeleteItems = (targets) => {
+    if (!targets.length) return;
+    const isSingle = targets.length === 1;
+    openConfirmDeleteModal({
+      title: isSingle ? 'Hapus Data Mitra?' : `Hapus ${targets.length} Data Mitra?`,
+      message: isSingle
+        ? 'Apakah Anda yakin ingin menghapus mitra ini dari daftar?'
+        : `Apakah Anda yakin ingin menghapus ${targets.length} mitra terpilih dari daftar?`,
+      items: targets.map((item) => ({ nama: item.nama, kontrak: item.kontrak })),
+      confirmLabel: isSingle ? 'Ya, Hapus Mitra' : `Ya, Hapus ${targets.length} Mitra`,
+      onConfirm: async () => {
+        const ids = targets.map((item) => item.id);
+        const names = targets.map((item) => item.nama);
+        await deleteMitraRecords(ids);
+        callbacks.onMitraDeleted?.(ids, names);
+      }
+    });
+  };
+
+  const bindRowButtons = (visibleRows) => {
     tableHost.querySelectorAll('[data-mitra-id]').forEach((btn) => {
       btn.addEventListener('click', () => {
         const id = Number(btn.dataset.mitraId);
-        const found = state.mitraData.items.find((item) => item.id === id);
+        const found = state.mitraData.items.find((item) => Number(item.id) === id);
         if (found) {
-          openMitraDetailModal(found, callbacks.showToast);
+          openMitraDetailModal(found, {
+            onToast: callbacks.showToast,
+            onMitraUpdated: callbacks.onMitraUpdated,
+            onMitraDeleted: callbacks.onMitraDeleted
+          });
         }
+      });
+    });
+
+    tableHost.querySelectorAll('[data-delete-mitra-id]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const id = Number(btn.dataset.deleteMitraId);
+        const found = state.mitraData.items.find((item) => Number(item.id) === id);
+        if (found) {
+          confirmAndDeleteItems([found]);
+        }
+      });
+    });
+
+    const selectAllEl = tableHost.querySelector('#mitra-select-all');
+    selectAllEl?.addEventListener('change', () => {
+      const checkAll = selectAllEl.checked;
+      for (const row of visibleRows) {
+        const id = Number(row.id);
+        if (checkAll) {
+          state.mitraSelectedIds.add(id);
+        } else {
+          state.mitraSelectedIds.delete(id);
+        }
+      }
+      tableHost.querySelectorAll('.mitra-row-check').forEach((cb) => {
+        const id = Number(cb.dataset.selectMitraId);
+        const isChecked = state.mitraSelectedIds.has(id);
+        cb.checked = isChecked;
+        cb.closest('tr')?.classList.toggle('is-selected', isChecked);
+      });
+      syncSelectionUi(visibleRows);
+    });
+
+    tableHost.querySelectorAll('.mitra-row-check').forEach((cb) => {
+      cb.addEventListener('change', () => {
+        const id = Number(cb.dataset.selectMitraId);
+        if (cb.checked) {
+          state.mitraSelectedIds.add(id);
+        } else {
+          state.mitraSelectedIds.delete(id);
+        }
+        cb.closest('tr')?.classList.toggle('is-selected', cb.checked);
+        syncSelectionUi(visibleRows);
       });
     });
   };
@@ -195,15 +366,31 @@ export function renderMitraPage(container, state, callbacks) {
     callbacks.updateSubtitle(`Data Mitra Kerja PT. Telkom Akses - ${rows.length} dari ${meta.total} mitra`);
 
     if (!rows.length) {
-      tableHost.innerHTML = renderEmptyState({
-        title: 'Tidak ada mitra yang cocok',
-        reason: 'Kombinasi pencarian dan filter tidak menemukan data mitra di DATA_MITRA.xlsx.',
-        actionLabel: 'Reset Filter & Pencarian',
-        actionId: 'mitra-empty-reset'
-      });
-      tableHost.querySelector('#mitra-empty-reset')?.addEventListener('click', () => {
-        resetAll();
-      });
+      const hasAnyMitra = state.mitraData.items.length > 0;
+      const isFiltering = Boolean(
+        state.search.mitra.trim() ||
+          state.mitraFilters.batchKontrak ||
+          state.mitraFilters.area ||
+          state.mitraFilters.status
+      );
+      if (!hasAnyMitra && !isFiltering) {
+        tableHost.innerHTML = renderEmptyState({
+          title: 'Belum ada data mitra',
+          reason: 'Seluruh data mitra telah dihapus. Tambahkan mitra baru untuk mulai mengisi daftar.',
+          actionLabel: 'Tambah Mitra Baru',
+          actionId: 'mitra-empty-add'
+        });
+        tableHost.querySelector('#mitra-empty-add')?.addEventListener('click', openAddDialog);
+      } else {
+        tableHost.innerHTML = renderEmptyState({
+          title: 'Tidak ada mitra yang cocok',
+          reason: 'Kombinasi pencarian dan filter tidak menemukan data mitra yang sesuai.',
+          actionLabel: 'Reset Filter & Pencarian',
+          actionId: 'mitra-empty-reset'
+        });
+        tableHost.querySelector('#mitra-empty-reset')?.addEventListener('click', resetAll);
+      }
+      syncSelectionUi([]);
       return;
     }
 
@@ -213,6 +400,16 @@ export function renderMitraPage(container, state, callbacks) {
           <caption class="sr-only">Daftar mitra kerja PT. Telkom Akses dari DATA_MITRA.xlsx</caption>
           <thead>
             <tr>
+              <th scope="col" class="col-select">
+                <label class="table-check-label" title="Pilih semua mitra yang ditampilkan">
+                  <input
+                    type="checkbox"
+                    id="mitra-select-all"
+                    class="checkbox-native"
+                    aria-label="Pilih semua mitra yang ditampilkan"
+                  />
+                </label>
+              </th>
               ${sortHeaderCell({ id: 'mitra-table', label: 'Nama Mitra', key: 'nama' })}
               ${sortHeaderCell({ id: 'mitra-table', label: 'Jenis Kontrak', key: 'batchKontrak' })}
               ${sortHeaderCell({ id: 'mitra-table', label: 'Area', key: 'area' })}
@@ -220,7 +417,7 @@ export function renderMitraPage(container, state, callbacks) {
               <th scope="col" class="align-right">Aksi</th>
             </tr>
           </thead>
-          <tbody>${buildMitraRowsHtml(rows)}</tbody>
+          <tbody>${buildMitraRowsHtml(rows, state.mitraSelectedIds)}</tbody>
         </table>
       </div>
     `;
@@ -229,7 +426,8 @@ export function renderMitraPage(container, state, callbacks) {
       tableHost.querySelector('#mitra-table'),
       container.querySelector('#mitra-sort-status')
     );
-    bindRowButtons();
+    bindRowButtons(rows);
+    syncSelectionUi(rows);
   };
 
   const resetAll = () => {
@@ -238,6 +436,24 @@ export function renderMitraPage(container, state, callbacks) {
     callbacks.syncTopbarSearch('');
     callbacks.rerenderPage();
   };
+
+  container.querySelector('#mitra-add-btn')?.addEventListener('click', openAddDialog);
+
+  bulkDeleteBtn?.addEventListener('click', () => {
+    const selectedItems = state.mitraData.items.filter((item) =>
+      state.mitraSelectedIds.has(Number(item.id))
+    );
+    confirmAndDeleteItems(selectedItems);
+  });
+
+  clearSelectionBtn?.addEventListener('click', () => {
+    state.mitraSelectedIds.clear();
+    tableHost.querySelectorAll('.mitra-row-check').forEach((cb) => {
+      cb.checked = false;
+      cb.closest('tr')?.classList.remove('is-selected');
+    });
+    syncSelectionUi(getFilteredMitra(state));
+  });
 
   const searchInput = container.querySelector('#mitra-filter-search');
   const resetBtn = container.querySelector('#mitra-reset-btn');
