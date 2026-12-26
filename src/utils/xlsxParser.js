@@ -84,7 +84,25 @@ function parsePrice(val) {
   if (val === null || val === undefined) return null;
   const raw = String(val).trim();
   if (!raw || raw === '-' || raw === '–' || /^n\/a$/i.test(raw) || raw === 'None') return null;
-  const cleaned = raw.replace(/rp\.?\s*/i, '').replace(/,/g, '').replace(/\s+/g, '');
+  let cleaned = raw.replace(/rp\.?\s*/i, '').replace(/\s+/g, '');
+  if (!cleaned) return null;
+  if (cleaned.includes('.') && cleaned.includes(',')) {
+    if (cleaned.lastIndexOf(',') > cleaned.lastIndexOf('.')) {
+      cleaned = cleaned.replace(/\./g, '').replace(',', '.');
+    } else {
+      cleaned = cleaned.replace(/,/g, '');
+    }
+  } else if (cleaned.includes('.')) {
+    if (/^\d{1,3}(?:\.\d{3})+$/.test(cleaned)) {
+      cleaned = cleaned.replace(/\./g, '');
+    }
+  } else if (cleaned.includes(',')) {
+    if (/^\d{1,3}(?:,\d{3})+$/.test(cleaned)) {
+      cleaned = cleaned.replace(/,/g, '');
+    } else {
+      cleaned = cleaned.replace(',', '.');
+    }
+  }
   const num = Number(cleaned);
   if (!Number.isFinite(num) || num <= 0) return null;
   return Math.round(num);
@@ -530,9 +548,19 @@ export function parseExcelDateCell(val) {
   if (/^\d{4}-\d{2}-\d{2}$/.test(text)) return text;
   const slashMatch = text.match(/^(\d{1,2})[/-](\d{1,2})[/-](\d{4})$/);
   if (slashMatch) {
-    const dd = String(slashMatch[1]).padStart(2, '0');
-    const mm = String(slashMatch[2]).padStart(2, '0');
-    return `${slashMatch[3]}-${mm}-${dd}`;
+    let p1 = Number(slashMatch[1]);
+    let p2 = Number(slashMatch[2]);
+    if (p2 > 12 && p1 <= 12) {
+      const tmp = p1;
+      p1 = p2;
+      p2 = tmp;
+    }
+    if (p2 >= 1 && p2 <= 12 && p1 >= 1 && p1 <= 31) {
+      const dd = String(p1).padStart(2, '0');
+      const mm = String(p2).padStart(2, '0');
+      return `${slashMatch[3]}-${mm}-${dd}`;
+    }
+    return text;
   }
   const num = Number(text);
   if (Number.isFinite(num) && num >= 20000 && num <= 80000) {

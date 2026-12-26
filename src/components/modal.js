@@ -34,6 +34,15 @@ import {
   generatePenetapanPdf
 } from '../utils/penetapanPdf.js';
 import {
+  downloadKesanggupanPdf,
+  generateKesanggupanPdf
+} from '../utils/kesanggupanPdf.js';
+import {
+  downloadPesananPdf,
+  generatePesananPdf
+} from '../utils/pesananPdf.js';
+import { formatOspFoId } from '../utils/ospFoIds.js';
+import {
   NAKER_CATEGORIES,
   createNakerRecord,
   deleteNakerRecords,
@@ -52,6 +61,8 @@ let pdfModalEl = null;
 let khsManagerModalEl = null;
 let confirmModalEl = null;
 let activeGeneratedPdfUrl = null;
+let activePdfModalOnClose = null;
+let activeModalSession = 0;
 
 function revokeGeneratedPdfUrl() {
   if (activeGeneratedPdfUrl) {
@@ -112,6 +123,11 @@ function getPdfModal() {
     const frame = pdfModalEl.querySelector('.pdf-viewer-frame');
     if (frame) frame.src = 'about:blank';
     revokeGeneratedPdfUrl();
+    if (typeof activePdfModalOnClose === 'function') {
+      const fn = activePdfModalOnClose;
+      activePdfModalOnClose = null;
+      fn();
+    }
   });
   installClosedByFallback(pdfModalEl);
   document.body.appendChild(pdfModalEl);
@@ -223,6 +239,8 @@ export function openConfirmDeleteModal({
 }
 
 function renderAndOpen({ title, subtitle, badgeHtml = '', bodyHtml, footerHtml = '', wide = false, closedBy = 'any', onMount }) {
+  activeModalSession += 1;
+  const session = activeModalSession;
   const dialog = getModal();
   dialog.classList.toggle('modal-dialog-wide', wide);
   dialog.setAttribute('closedby', closedBy);
@@ -250,9 +268,11 @@ function renderAndOpen({ title, subtitle, badgeHtml = '', bodyHtml, footerHtml =
   if (!dialog.open) {
     dialog.showModal();
   }
+  return session;
 }
 
 export function openPdfPreviewModal(doc, onError) {
+  activePdfModalOnClose = null;
   revokeGeneratedPdfUrl();
   const blobUrl = getDocumentObjectUrl(doc);
   if (!blobUrl) {
@@ -955,6 +975,7 @@ export function openMitraDetailModal(initialMitra, options = {}) {
           const nextAlamat = formVals.alamat.trim();
           const nextYear = extractContractYear(nextTanggal, nextKontrak, currentMitra.tahunKontrak);
 
+          const previousNama = currentMitra.nama;
           currentMitra = {
             ...currentMitra,
             nama: formVals.nama.trim(),
@@ -973,7 +994,7 @@ export function openMitraDetailModal(initialMitra, options = {}) {
           };
 
           const { persisted } = saveMitraOverride(currentMitra);
-          onMitraUpdated?.(currentMitra);
+          onMitraUpdated?.(currentMitra, previousNama);
           feedback = {
             type: 'ok',
             text: persisted
@@ -994,10 +1015,11 @@ export function openMitraDetailModal(initialMitra, options = {}) {
 
   const dialog = getModal();
   renderView(dialog);
+  const sessionAtOpen = activeModalSession;
 
   listMitraDocuments(currentMitra.id).then((loadedDocs) => {
     docsMap = loadedDocs;
-    if (dialog.open && mode === 'view') {
+    if (sessionAtOpen === activeModalSession && dialog.open && mode === 'view') {
       renderView(dialog);
     }
   });
@@ -1905,7 +1927,7 @@ export function openKhsManagerModal(khsData, activeSheetId, callbacks = {}) {
       btn.addEventListener('click', async () => {
         const periodId = btn.dataset.resetPeriod;
         await removeKhsPeriodOverride(periodId, false);
-        onResetBuiltin?.(periodId);
+        await onResetBuiltin?.(periodId);
         feedback = { type: 'ok', text: `Periode "${periodId}" dikembalikan ke data Excel bawaan.` };
         render();
       });
@@ -2376,6 +2398,7 @@ export function openPenetapanPdfModal({
 } = {}) {
   if (!record) return;
   const dialog = getPdfModal();
+  activePdfModalOnClose = null;
   let currentVersion = initialVersion === 'manual' ? 'manual' : 'myta';
   let currentResult = null;
   let currentUrl = null;
@@ -2419,7 +2442,7 @@ export function openPenetapanPdfModal({
     dialog.innerHTML = `
       <div class="modal-header">
         <div style="min-width:0;">
-          <h1 id="pdf-preview-heading" class="modal-title">Generate PDF Penetapan #${escapeHtml(record.id)}</h1>
+          <h1 id="pdf-preview-heading" class="modal-title">Generate PDF Penetapan ${escapeHtml(record.id)}</h1>
           <p class="modal-subtitle">${escapeHtml(subtitleTxt)}</p>
         </div>
         <div class="pdf-header-actions">
@@ -2521,7 +2544,8 @@ export function openPenetapanDownloadModal({
   nakerData,
   lastVersion = 'myta',
   onDownloaded,
-  onOpenPreview
+  onOpenPreview,
+  onToast
 } = {}) {
   if (!record) return;
   const sig = resolvePenetapanSignatory({
@@ -2535,7 +2559,7 @@ export function openPenetapanDownloadModal({
   const recent = lastVersion === 'manual' ? 'manual' : 'myta';
 
   renderAndOpen({
-    title: `Download PDF Penetapan #${record.id}`,
+    title: `Download PDF Penetapan ${record.id}`,
     subtitle: record.nomorSurat || record.namaPekerjaan || 'Pilih versi format dokumen A4 yang ingin diunduh.',
     wide: false,
     closedBy: 'any',
@@ -2601,10 +2625,15 @@ export function openPenetapanDownloadModal({
     `,
     onMount: (dlg) => {
       const triggerDownload = (version) => {
-        const result = generatePenetapanPdf({ version, record, mitra, khsData, nakerData });
-        downloadPenetapanPdf(result);
-        if (dlg.open) dlg.close();
-        onDownloaded?.(version, result.filename);
+        try {
+          const result = generatePenetapanPdf({ version, record, mitra, khsData, nakerData });
+          downloadPenetapanPdf(result);
+          if (dlg.open) dlg.close();
+          onDownloaded?.(version, result.filename);
+        } catch (err) {
+          const msg = err instanceof Error ? err.message : 'Gagal membuat file PDF.';
+          onToast?.(`Gagal membuat PDF Penetapan (${version.toUpperCase()}): ${msg}`);
+        }
       };
 
       dlg.querySelector('#pen-dl-myta-btn')?.addEventListener('click', () => triggerDownload('myta'));
@@ -2615,6 +2644,364 @@ export function openPenetapanDownloadModal({
       });
     }
   });
+}
+
+export function openKesanggupanPdfModal({
+  kesanggupan,
+  penetapan,
+  mitra,
+  khsData,
+  nakerData,
+  initialVersion = 'myta',
+  onVersionUsed,
+  onToast
+} = {}) {
+  if (!penetapan) return;
+  const dialog = getPdfModal();
+  activePdfModalOnClose = null;
+  let currentVersion = initialVersion === 'manual' ? 'manual' : 'myta';
+  let currentResult = null;
+  let currentUrl = null;
+
+  const renderVersion = (version) => {
+    currentVersion = version === 'manual' ? 'manual' : 'myta';
+    revokeGeneratedPdfUrl();
+    currentResult = null;
+    currentUrl = null;
+
+    let errorMsg = '';
+    try {
+      const result = generateKesanggupanPdf({
+        version: currentVersion,
+        kesanggupan,
+        penetapan,
+        mitra,
+        khsData,
+        nakerData
+      });
+      currentResult = result;
+      currentUrl = URL.createObjectURL(result.blob);
+      activeGeneratedPdfUrl = currentUrl;
+      onVersionUsed?.(currentVersion);
+    } catch (err) {
+      errorMsg = err instanceof Error ? err.message : 'Gagal membuat dokumen PDF Kesanggupan.';
+    }
+
+    const sig =
+      currentResult?.signatory ||
+      resolvePenetapanSignatory({
+        nakerData,
+        tanggalMulai: penetapan.tanggalMulai,
+        nilaiTotal: penetapan.nilaiTotal,
+        branch: penetapan.branch
+      });
+    const mitraNama = currentResult?.mitraInfo?.nama || penetapan.mitra || '-';
+    const mitraPimpinan = currentResult?.mitraInfo?.pimpinan || mitra?.pimpinan || '-';
+    const mitraJabatan = currentResult?.mitraInfo?.jabatan || mitra?.jabatan || '-';
+    const subtitleTxt = currentResult
+      ? `${currentResult.filename} | ${currentResult.pageCount} halaman A4`
+      : 'Terjadi kesalahan saat menyusun file PDF';
+
+    dialog.innerHTML = `
+      <div class="modal-header">
+        <div style="min-width:0;">
+          <h1 id="pdf-preview-heading" class="modal-title">Generate PDF Kesanggupan ${escapeHtml(formatOspFoId('kesanggupan', penetapan.id))}</h1>
+          <p class="modal-subtitle">${escapeHtml(subtitleTxt)}</p>
+        </div>
+        <div class="pdf-header-actions">
+          <button type="button" class="btn-compact btn-compact-accent" id="ksg-pdf-download-btn" ${currentResult ? '' : 'disabled'}>
+            ${iconSpan('download')}Download PDF
+          </button>
+          ${
+            currentUrl
+              ? `<a class="btn-compact" id="ksg-pdf-newtab-link" href="${currentUrl}" target="_blank" rel="noopener">${iconSpan('externalLink')}Tab Baru</a>`
+              : ''
+          }
+          <form method="dialog">
+            <button type="submit" value="close" class="icon-btn" aria-label="Tutup preview PDF" autofocus>
+              ${iconSpan('close')}
+            </button>
+          </form>
+        </div>
+      </div>
+
+      <div class="pen-pdf-toolbar">
+        <div class="pen-pdf-toolbar-top">
+          <div class="pen-pdf-version-tabs" role="group" aria-label="Pilih format versi PDF Kesanggupan">
+            <button
+              type="button"
+              id="pdf-ver-myta"
+              class="pen-pdf-ver-btn ${currentVersion === 'myta' ? 'is-active' : ''}"
+              aria-pressed="${currentVersion === 'myta'}"
+            >
+              Versi MYTA
+            </button>
+            <button
+              type="button"
+              id="pdf-ver-manual"
+              class="pen-pdf-ver-btn ${currentVersion === 'manual' ? 'is-active' : ''}"
+              aria-pressed="${currentVersion === 'manual'}"
+            >
+              Versi Manual
+            </button>
+          </div>
+          <span class="pen-pdf-page-chip">
+            ${currentVersion === 'myta' ? 'Format Surat Persetujuan MYTA (A4 Portrait)' : 'Format Surat Pernyataan Manual (A4 Portrait)'}
+          </span>
+        </div>
+
+        <div class="pen-signatory-bar">
+          <div class="pen-signatory-main">
+            <span>Penandatangan Mitra: <strong>${escapeHtml(mitraPimpinan)}</strong> (${escapeHtml(mitraJabatan)}) | ${escapeHtml(mitraNama)}</span>
+            <span class="pen-signatory-meta">
+              No. Kesanggupan: ${escapeHtml(kesanggupan?.nomorKesanggupan || '-')} | Tgl: ${escapeHtml(formatTanggalIndonesia(kesanggupan?.tanggalKesanggupan))} | Ref. Penetapan: ${escapeHtml(penetapan.nomorSurat || '-')}
+            </span>
+          </div>
+          <span class="pen-signatory-rule">Kepada Yth: ${escapeHtml(sig.jabatan)}</span>
+        </div>
+      </div>
+
+      <div class="pdf-viewer-body">
+        ${
+          errorMsg
+            ? `<div class="pen-pdf-error" role="alert">${escapeHtml(errorMsg)}</div>`
+            : `
+              <iframe
+                class="pdf-viewer-frame"
+                src="${currentUrl}"
+                title="Preview PDF ${escapeHtml(currentResult.filename)}"
+                width="100%"
+                height="600"
+              ></iframe>
+              <p class="pdf-viewer-fallback">
+                Jika pratinjau PDF tidak tampil di dalam modal, gunakan tombol <strong>Tab Baru</strong> atau <strong>Download PDF</strong> di bagian atas.
+              </p>
+            `
+        }
+      </div>
+    `;
+
+    dialog.querySelector('#pdf-ver-myta')?.addEventListener('click', () => {
+      if (currentVersion !== 'myta') renderVersion('myta');
+    });
+    dialog.querySelector('#pdf-ver-manual')?.addEventListener('click', () => {
+      if (currentVersion !== 'manual') renderVersion('manual');
+    });
+    dialog.querySelector('#ksg-pdf-download-btn')?.addEventListener('click', () => {
+      if (!currentResult) return;
+      downloadKesanggupanPdf(currentResult);
+      onToast?.(`Mengunduh ${currentResult.filename}`);
+    });
+  };
+
+  renderVersion(currentVersion);
+  if (!dialog.open) {
+    dialog.showModal();
+  }
+}
+
+export function openUploadedPdfBlobModal({
+  title = 'Preview PDF',
+  subtitle = '',
+  url,
+  fileName = 'dokumen.pdf',
+  onClose = null
+} = {}) {
+  if (!url) return;
+  revokeGeneratedPdfUrl();
+  const dialog = getPdfModal();
+  activePdfModalOnClose = typeof onClose === 'function' ? onClose : null;
+
+  dialog.innerHTML = `
+    <div class="modal-header">
+      <div style="min-width:0;">
+        <h1 id="pdf-preview-heading" class="modal-title">${escapeHtml(title)}</h1>
+        <p class="modal-subtitle">${escapeHtml(subtitle || fileName)}</p>
+      </div>
+      <div class="pdf-header-actions">
+        <a class="btn-compact btn-compact-accent" href="${url}" download="${escapeHtml(fileName)}">
+          ${iconSpan('download')}Download PDF
+        </a>
+        <a class="btn-compact" href="${url}" target="_blank" rel="noopener">
+          ${iconSpan('externalLink')}Tab Baru
+        </a>
+        <form method="dialog">
+          <button type="submit" value="close" class="icon-btn" aria-label="Tutup preview PDF" autofocus>
+            ${iconSpan('close')}
+          </button>
+        </form>
+      </div>
+    </div>
+    <div class="pdf-viewer-body">
+      <iframe
+        class="pdf-viewer-frame"
+        src="${url}"
+        title="Preview PDF ${escapeHtml(fileName)}"
+        width="100%"
+        height="640"
+      ></iframe>
+      <p class="pdf-viewer-fallback">
+        Jika pratinjau PDF tidak tampil di dalam modal, gunakan tombol <strong>Tab Baru</strong> atau <strong>Download PDF</strong> di bagian atas.
+      </p>
+    </div>
+  `;
+
+  if (!dialog.open) {
+    dialog.showModal();
+  }
+}
+
+export function openPesananPdfModal({
+  pesanan,
+  kesanggupan,
+  penetapan,
+  mitra,
+  khsData,
+  nakerData,
+  initialVersion = 'myta',
+  onVersionUsed,
+  onToast
+} = {}) {
+  if (!penetapan) return;
+  const dialog = getPdfModal();
+  activePdfModalOnClose = null;
+  let currentVersion = initialVersion === 'manual' ? 'manual' : 'myta';
+  let currentResult = null;
+  let currentUrl = null;
+
+  const renderVersion = (version) => {
+    currentVersion = version === 'manual' ? 'manual' : 'myta';
+    revokeGeneratedPdfUrl();
+    currentResult = null;
+    currentUrl = null;
+
+    let errorMsg = '';
+    try {
+      const result = generatePesananPdf({
+        version: currentVersion,
+        pesanan,
+        kesanggupan,
+        penetapan,
+        mitra,
+        khsData,
+        nakerData
+      });
+      currentResult = result;
+      currentUrl = URL.createObjectURL(result.blob);
+      activeGeneratedPdfUrl = currentUrl;
+      onVersionUsed?.(currentVersion);
+    } catch (err) {
+      errorMsg = err instanceof Error ? err.message : 'Gagal membuat dokumen PDF Surat Pesanan.';
+    }
+
+    const sig =
+      currentResult?.signatory ||
+      resolvePenetapanSignatory({
+        nakerData,
+        tanggalMulai: pesanan?.tanggalPesanan || penetapan.tanggalMulai,
+        nilaiTotal: penetapan.nilaiTotal,
+        branch: penetapan.branch
+      });
+    const subtitleTxt = currentResult
+      ? `${currentResult.filename} | ${currentResult.pageCount} halaman A4`
+      : 'Terjadi kesalahan saat menyusun file PDF';
+
+    dialog.innerHTML = `
+      <div class="modal-header">
+        <div style="min-width:0;">
+          <h1 id="pdf-preview-heading" class="modal-title">Generate PDF Surat Pesanan ${escapeHtml(formatOspFoId('pesanan', penetapan.id))}</h1>
+          <p class="modal-subtitle">${escapeHtml(subtitleTxt)}</p>
+        </div>
+        <div class="pdf-header-actions">
+          <button type="button" class="btn-compact btn-compact-accent" id="psn-pdf-download-btn" ${currentResult ? '' : 'disabled'}>
+            ${iconSpan('download')}Download PDF
+          </button>
+          ${
+            currentUrl
+              ? `<a class="btn-compact" id="psn-pdf-newtab-link" href="${currentUrl}" target="_blank" rel="noopener">${iconSpan('externalLink')}Tab Baru</a>`
+              : ''
+          }
+          <form method="dialog">
+            <button type="submit" value="close" class="icon-btn" aria-label="Tutup preview PDF" autofocus>
+              ${iconSpan('close')}
+            </button>
+          </form>
+        </div>
+      </div>
+
+      <div class="pen-pdf-toolbar">
+        <div class="pen-pdf-toolbar-top">
+          <div class="pen-pdf-version-tabs" role="group" aria-label="Pilih format versi PDF Surat Pesanan">
+            <button
+              type="button"
+              id="pdf-ver-myta"
+              class="pen-pdf-ver-btn ${currentVersion === 'myta' ? 'is-active' : ''}"
+              aria-pressed="${currentVersion === 'myta'}"
+            >
+              Versi MYTA
+            </button>
+            <button
+              type="button"
+              id="pdf-ver-manual"
+              class="pen-pdf-ver-btn ${currentVersion === 'manual' ? 'is-active' : ''}"
+              aria-pressed="${currentVersion === 'manual'}"
+            >
+              Versi Manual
+            </button>
+          </div>
+          <span class="pen-pdf-page-chip">
+            ${currentVersion === 'myta' ? 'Format Surat Pesanan MYTA (A4 Portrait + BOQ Landscape)' : 'Format Surat Pesanan Manual (A4 Portrait Matriks BOQ)'}
+          </span>
+        </div>
+
+        <div class="pen-signatory-bar">
+          <div class="pen-signatory-main">
+            <span>Penandatangan TA: <strong>${escapeHtml(sig.nama || '-')}</strong> (${escapeHtml(sig.jabatan || '-')})</span>
+            <span class="pen-signatory-meta">
+              No. Pesanan: ${escapeHtml(pesanan?.nomorPesanan || pesanan?.poId || '-')} | Tgl PO: ${escapeHtml(formatTanggalIndonesia(pesanan?.tanggalPesanan))} | Delivery: ${escapeHtml(formatTanggalIndonesia(pesanan?.deliveryDate))}
+            </span>
+          </div>
+          <span class="pen-signatory-rule">Mitra: ${escapeHtml(penetapan.mitra || '-')}</span>
+        </div>
+      </div>
+
+      <div class="pdf-viewer-body">
+        ${
+          errorMsg
+            ? `<div class="pen-pdf-error" role="alert">${escapeHtml(errorMsg)}</div>`
+            : `
+              <iframe
+                class="pdf-viewer-frame"
+                src="${currentUrl}"
+                title="Preview PDF ${escapeHtml(currentResult.filename)}"
+                width="100%"
+                height="600"
+              ></iframe>
+              <p class="pdf-viewer-fallback">
+                Jika pratinjau PDF tidak tampil di dalam modal, gunakan tombol <strong>Tab Baru</strong> atau <strong>Download PDF</strong> di bagian atas.
+              </p>
+            `
+        }
+      </div>
+    `;
+
+    dialog.querySelector('#pdf-ver-myta')?.addEventListener('click', () => {
+      if (currentVersion !== 'myta') renderVersion('myta');
+    });
+    dialog.querySelector('#pdf-ver-manual')?.addEventListener('click', () => {
+      if (currentVersion !== 'manual') renderVersion('manual');
+    });
+    dialog.querySelector('#psn-pdf-download-btn')?.addEventListener('click', () => {
+      if (!currentResult) return;
+      downloadPesananPdf(currentResult);
+      onToast?.(`Mengunduh ${currentResult.filename}`);
+    });
+  };
+
+  renderVersion(currentVersion);
+  if (!dialog.open) {
+    dialog.showModal();
+  }
 }
 
 function buildInstansiDatalistHtml(mitraNames = []) {

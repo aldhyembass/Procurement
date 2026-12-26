@@ -48,12 +48,24 @@ export function mitraDocKeys(mitraId) {
 
 export function normalizeAmendments(list) {
   if (!Array.isArray(list)) return [];
-  return list.map((amd, idx) => ({
-    ke: idx + 1,
-    docId: amd.docId || `amd-${amd.ke || idx + 1}`,
-    nomor: String(amd.nomor ?? '').trim(),
-    tanggal: String(amd.tanggal ?? '').trim() || '-'
-  }));
+  const used = new Set();
+  return list.map((amd, idx) => {
+    let docId = String(amd?.docId || `amd-${amd?.ke || idx + 1}`).trim() || `amd-${idx + 1}`;
+    if (used.has(docId)) {
+      let suffix = 2;
+      while (used.has(`${docId}-${suffix}`)) {
+        suffix += 1;
+      }
+      docId = `${docId}-${suffix}`;
+    }
+    used.add(docId);
+    return {
+      ke: idx + 1,
+      docId,
+      nomor: String(amd?.nomor ?? '').trim(),
+      tanggal: String(amd?.tanggal ?? '').trim() || '-'
+    };
+  });
 }
 
 export function detectAreaFromAddress(address, fallbackArea = 'Lainnya') {
@@ -320,6 +332,7 @@ function openDocumentsDb() {
   if (dbPromise) return dbPromise;
   dbPromise = new Promise((resolve, reject) => {
     if (typeof indexedDB === 'undefined') {
+      dbPromise = null;
       reject(new Error('IndexedDB tidak tersedia di browser ini.'));
       return;
     }
@@ -331,8 +344,21 @@ function openDocumentsDb() {
         store.createIndex('mitraId', 'mitraId', { unique: false });
       }
     };
-    request.onsuccess = () => resolve(request.result);
-    request.onerror = () => reject(request.error || new Error('Gagal membuka penyimpanan IndexedDB.'));
+    request.onsuccess = () => {
+      const db = request.result;
+      db.onclose = () => {
+        dbPromise = null;
+      };
+      db.onversionchange = () => {
+        db.close();
+        dbPromise = null;
+      };
+      resolve(db);
+    };
+    request.onerror = () => {
+      dbPromise = null;
+      reject(request.error || new Error('Gagal membuka penyimpanan IndexedDB.'));
+    };
   });
   return dbPromise;
 }

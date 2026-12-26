@@ -20,11 +20,11 @@ export function getFilteredMitra(state) {
     if (status && item.status !== status) return false;
     if (!q) return true;
     return (
-      item.nama.toLowerCase().includes(q) ||
-      item.kontrak.toLowerCase().includes(q) ||
-      item.area.toLowerCase().includes(q) ||
-      item.alamat.toLowerCase().includes(q) ||
-      (item.pimpinan && item.pimpinan.toLowerCase().includes(q))
+      String(item.nama || '').toLowerCase().includes(q) ||
+      String(item.kontrak || '').toLowerCase().includes(q) ||
+      String(item.area || '').toLowerCase().includes(q) ||
+      String(item.alamat || '').toLowerCase().includes(q) ||
+      String(item.pimpinan || '').toLowerCase().includes(q)
     );
   });
 }

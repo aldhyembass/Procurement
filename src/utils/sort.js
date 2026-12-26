@@ -29,9 +29,9 @@ export function bindSortableTable(table, statusEl, onSortMeta) {
     const cached = rows.map((row) => ({ row, val: getVal(row) }));
     cached.sort((a, b) => {
       if (type === 'number') {
-        const na = a.val === '' ? -1 : Number(a.val);
-        const nb = b.val === '' ? -1 : Number(b.val);
-        return factor * (na - nb);
+        const na = a.val === '' ? -Infinity : Number(a.val);
+        const nb = b.val === '' ? -Infinity : Number(b.val);
+        return factor * ((Number.isFinite(na) ? na : -Infinity) - (Number.isFinite(nb) ? nb : -Infinity));
       }
       return factor * collator.compare(a.val, b.val);
     });

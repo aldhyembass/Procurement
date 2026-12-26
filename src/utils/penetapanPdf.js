@@ -8,11 +8,12 @@ import {
   formatCommaNumber,
   formatDotDecimal,
   formatDotNumber,
+  formatQtyDot,
   formatTanggalIndonesia,
-  getAreaNameForBranch,
   ordinalIndonesia,
   resolvePenetapanSignatory,
   resolveTembusanContext,
+  resolveTerritoryByDate,
   terbilang,
   terbilangTitleCase
 } from './nakerStore.js';
@@ -26,6 +27,8 @@ import {
   JAMINAN_THRESHOLD,
   PPN_RATE
 } from './penetapanStore.js';
+import { formatOspFoId } from './ospFoIds.js';
+import { measureParagraphsHeight, renderTableWithSignature } from './pdfKeepTogether.js';
 
 function slugify(str) {
   return String(str || '')
@@ -36,7 +39,7 @@ function slugify(str) {
 
 export function buildPenetapanPdfFilename(record, version = 'myta') {
   const ver = String(version || 'myta').toLowerCase() === 'manual' ? 'MANUAL' : 'MYTA';
-  const id = slugify(record?.id || '0000') || '0000';
+  const id = slugify(formatOspFoId('penetapan', record?.id || '0000')) || 'PT0000';
   const branch = slugify(record?.branch || 'Sulbagsel') || 'Sulbagsel';
   const mitra = slugify(record?.mitra || 'Mitra') || 'Mitra';
   return `Surat_Penetapan_${id}_${ver}_${branch}_${mitra}.pdf`;
@@ -231,7 +234,8 @@ function buildContext({ record, mitra, khsData, nakerData }) {
   const startIso = record.tanggalMulai || '';
   const endIso = record.tanggalAkhir || addDaysIso(startIso, record.jangkaWaktu);
   const branch = record.branch || 'Makassar';
-  const areaName = getAreaNameForBranch(branch);
+  const territory = resolveTerritoryByDate(startIso, branch);
+  const areaName = territory.topValueUpper;
   const signatory = resolvePenetapanSignatory({
     nakerData,
     tanggalMulai: startIso,
@@ -270,6 +274,7 @@ function buildContext({ record, mitra, khsData, nakerData }) {
     tanggalSuratId: formatTanggalIndonesia(startIso),
     tanggalAkhirId: formatTanggalIndonesia(endIso),
     branch,
+    territory,
     areaName,
     signatory,
     tembusan: tembusanCtx.tembusan,
@@ -453,35 +458,19 @@ function buildMytaPdf(ctx) {
     y += 0.45;
   }
 
-  y += 3.0;
-  y = writeWrappedParagraph(
-    doc,
-    `Untuk Penyelesaian Administrasi dalam rangka pembuatan Surat Pesanan, Saudara dapat menghubungi PT.TELKOM AKSES cq. ${ctx.sharedServiceUnit}.`,
-    left,
-    y,
-    maxW,
-    3.9,
-    bottomPortrait,
-    newPortraitPage
-  );
-  y += 2.8;
-  y = writeWrappedParagraph(
-    doc,
-    'Demikian kami sampaikan, atas perhatian dan kerjasamanya kami ucapkan terima kasih.',
-    left,
-    y,
-    maxW,
-    3.9,
-    bottomPortrait,
-    newPortraitPage
-  );
-
-  // Signatory block (flows cleanly to Portrait page 2 only when room < 36 mm)
-  if (y + 36 > bottomPortrait) {
+  const closingP1 = `Untuk Penyelesaian Administrasi dalam rangka pembuatan Surat Pesanan, Saudara dapat menghubungi PT.TELKOM AKSES cq. ${ctx.sharedServiceUnit}.`;
+  const closingP2 = 'Demikian kami sampaikan, atas perhatian dan kerjasamanya kami ucapkan terima kasih.';
+  const mytaClosingH = measureParagraphsHeight(doc, [closingP1, closingP2], maxW, 3.9, 2.8) + 6.5 + 31;
+  if (y + mytaClosingH > bottomPortrait) {
     y = newPortraitPage();
   } else {
-    y += 6.5;
+    y += 3.0;
   }
+  y = writeWrappedParagraph(doc, closingP1, left, y, maxW, 3.9, bottomPortrait, newPortraitPage);
+  y += 2.8;
+  y = writeWrappedParagraph(doc, closingP2, left, y, maxW, 3.9, bottomPortrait, newPortraitPage);
+
+  y += 6.5;
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(9.3);
   doc.text('Hormat kami.', left, y);
@@ -497,7 +486,7 @@ function buildMytaPdf(ctx) {
     ...splitDesignatorLinesForMyta(lok, ctx.khsIndex, ctx.paket)
   }));
 
-  // --- Lampiran Rekap BOQ Penetapan (A4 Landscape) ---
+  // Lampiran Rekap BOQ Penetapan (A4 Landscape)
   doc.addPage('a4', 'landscape');
   drawMytaHeader(doc);
   let ly = 28;
@@ -511,8 +500,8 @@ function buildMytaPdf(ctx) {
   const rekapMeta = [
     ['Mitra', ctx.mitra.nama],
     ['Surat Penetapan', `${ctx.record.nomorSurat || '-'}, Tanggal ${ctx.tanggalSuratId}`],
-    ['Branch', ctx.branch.toUpperCase()],
-    ['Area', ctx.areaName]
+    [ctx.territory.subLabel, ctx.branch.toUpperCase()],
+    [ctx.territory.topLabel, ctx.territory.topValueUpper]
   ];
   for (const [lbl, val] of rekapMeta) {
     doc.text(lbl, 15, ly);
@@ -524,7 +513,7 @@ function buildMytaPdf(ctx) {
 
   const totalMatAll = lopPayloads.reduce((s, p) => s + p.sumMat, 0);
   const totalJasaAll = lopPayloads.reduce((s, p) => s + p.sumJasa, 0);
-  const rekapBody = lopPayloads.map((p, idx) => [
+  const rekapContentRows = lopPayloads.map((p, idx) => [
     String(idx + 1),
     ctx.branch.toUpperCase(),
     p.lok.namaLop || '-',
@@ -538,7 +527,7 @@ function buildMytaPdf(ctx) {
   ]);
 
   const boldRowStyle = { fontStyle: 'bold', textColor: [15, 15, 15] };
-  rekapBody.push(
+  const rekapSummaryRows = [
     [
       { content: 'TOTAL', colSpan: 7, styles: { halign: 'center', ...boldRowStyle } },
       { content: formatDotNumber(totalMatAll), styles: { halign: 'right', ...boldRowStyle } },
@@ -560,79 +549,90 @@ function buildMytaPdf(ctx) {
       { content: '', colSpan: 2, styles: { halign: 'right' } },
       { content: formatDotNumber(ctx.grandTotal), styles: { halign: 'right', ...boldRowStyle } }
     ]
-  );
+  ];
 
-  autoTable(doc, {
+  const rekapHead = [[
+    'No',
+    ctx.territory.subLabel,
+    'Lokasi',
+    'ID Project',
+    'WBS ID Level 2',
+    'Uraian',
+    'Jangka Waktu\nPelaksanaan',
+    'Material',
+    'Jasa',
+    'Total'
+  ]];
+
+  const drawMytaSingleSig = (targetDoc, sigStartY, { compact }) => {
+    let sy = sigStartY;
+    targetDoc.setFont('helvetica', 'bold');
+    targetDoc.setFontSize(8.8);
+    const sigCenterX = 215;
+    targetDoc.text('PT. TELKOM AKSES', sigCenterX, sy, { align: 'center' });
+    sy += compact ? 19 : 25;
+    drawUnderlineText(targetDoc, String(ctx.signatory.nama || '').toUpperCase(), sigCenterX, sy, 'center');
+    sy += 4.3;
+    targetDoc.text(ctx.signatory.jabatanTitle, sigCenterX, sy, { align: 'center' });
+  };
+
+  renderTableWithSignature(doc, {
+    orientation: 'landscape',
     startY: ly,
-    margin: { top: 24, bottom: 18, left: 15, right: 15 },
-    head: [[
-      'No',
-      'Branch',
-      'Lokasi',
-      'ID Project',
-      'WBS ID Level 2',
-      'Uraian',
-      'Jangka Waktu\nPelaksanaan',
-      'Material',
-      'Jasa',
-      'Total'
-    ]],
-    body: rekapBody,
-    theme: 'grid',
-    styles: {
-      font: 'helvetica',
-      fontSize: 7.6,
-      lineColor: [20, 20, 20],
-      lineWidth: 0.25,
-      textColor: [20, 20, 20],
-      cellPadding: 1.6,
-      valign: 'top',
-      overflow: 'linebreak'
-    },
-    headStyles: {
-      fillColor: [255, 255, 255],
-      textColor: [15, 15, 15],
-      fontStyle: 'bold',
-      halign: 'center',
-      valign: 'middle'
-    },
-    columnStyles: {
-      0: { cellWidth: 8, halign: 'center' },
-      1: { cellWidth: 22 },
-      2: { cellWidth: 36 },
-      3: { cellWidth: 26 },
-      4: { cellWidth: 28 },
-      5: { cellWidth: 58 },
-      6: { cellWidth: 24 },
-      7: { cellWidth: 21, halign: 'right' },
-      8: { cellWidth: 22, halign: 'right' },
-      9: { cellWidth: 22, halign: 'right' }
-    },
-    rowPageBreak: 'avoid',
-    showHead: 'everyPage',
-    didDrawPage: (data) => {
-      if (data.pageNumber > 1) {
-        drawMytaHeader(doc);
+    continuationStartY: 28,
+    pageBottomLimit: 192,
+    head: rekapHead,
+    contentRows: rekapContentRows,
+    summaryRows: rekapSummaryRows,
+    tableOptions: {
+      margin: { top: 24, bottom: 18, left: 15, right: 15 },
+      theme: 'grid',
+      styles: {
+        font: 'helvetica',
+        fontSize: 7.6,
+        lineColor: [20, 20, 20],
+        lineWidth: 0.25,
+        textColor: [20, 20, 20],
+        cellPadding: 1.6,
+        valign: 'top',
+        overflow: 'linebreak'
+      },
+      headStyles: {
+        fillColor: [255, 255, 255],
+        textColor: [15, 15, 15],
+        fontStyle: 'bold',
+        halign: 'center',
+        valign: 'middle'
+      },
+      columnStyles: {
+        0: { cellWidth: 8, halign: 'center' },
+        1: { cellWidth: 22 },
+        2: { cellWidth: 36 },
+        3: { cellWidth: 26 },
+        4: { cellWidth: 28 },
+        5: { cellWidth: 58 },
+        6: { cellWidth: 24 },
+        7: { cellWidth: 21, halign: 'right' },
+        8: { cellWidth: 22, halign: 'right' },
+        9: { cellWidth: 22, halign: 'right' }
+      },
+      rowPageBreak: 'avoid',
+      showHead: 'everyPage',
+      didDrawPage: (data) => {
+        if (data.pageNumber > 1) {
+          drawMytaHeader(doc);
+        }
       }
-    }
+    },
+    normalSigGap: 8,
+    normalSigHeight: 33,
+    compactSigGap: 5,
+    compactSigHeight: 27,
+    onContinuationPage: () => drawMytaHeader(doc),
+    drawSignature: drawMytaSingleSig
   });
 
-  let afterRekapY = (doc.lastAutoTable?.finalY || ly) + 10;
-  if (afterRekapY + 34 > 192) {
-    doc.addPage('a4', 'landscape');
-    drawMytaHeader(doc);
-    afterRekapY = 30;
-  }
-  doc.setFont('helvetica', 'bold');
-  doc.setFontSize(8.8);
-  const sigCenterX = 215;
-  doc.text('PT. TELKOM AKSES', sigCenterX, afterRekapY, { align: 'center' });
-  afterRekapY += 26;
-  drawUnderlineText(doc, String(ctx.signatory.nama || '').toUpperCase(), sigCenterX, afterRekapY, 'center');
-  afterRekapY += 4.3;
-  doc.text(ctx.signatory.jabatanTitle, sigCenterX, afterRekapY, { align: 'center' });
-
-  // --- Lampiran Surat Penetapan per WBS/LOP (A4 Landscape) ---
+  // Lampiran Surat Penetapan per WBS/LOP (A4 Landscape)
   lopPayloads.forEach((payload, lopIdx) => {
     doc.addPage('a4', 'landscape');
     drawMytaHeader(doc);
@@ -654,8 +654,8 @@ function buildMytaPdf(ctx) {
     }
     metaPairs.push(['Lokasi', payload.lok.namaLop || payload.lok.wbs]);
     metaPairs.push(['Project ID SAP', payload.lok.wbs || '-']);
-    metaPairs.push(['Branch', ctx.branch.toUpperCase()]);
-    metaPairs.push(['Area', ctx.areaName]);
+    metaPairs.push([ctx.territory.subLabel, ctx.branch.toUpperCase()]);
+    metaPairs.push([ctx.territory.topLabel, ctx.territory.topValueUpper]);
 
     for (const [k, v] of metaPairs) {
       const wrapped = doc.splitTextToSize(String(v || '-'), 220);
@@ -672,20 +672,20 @@ function buildMytaPdf(ctx) {
     const lopPpn = Math.round(payload.grand * PPN_RATE);
     const lopGrand = payload.grand + lopPpn;
 
-    const bodyRows = payload.lines.map((line, i) => [
+    const lopContentRows = payload.lines.map((line, i) => [
       String(i + 1),
       line.designator,
       line.uraian,
       line.satuan,
       formatDotNumber(line.matUnit),
       formatDotNumber(line.jasaUnit),
-      formatDotNumber(line.qty),
+      formatQtyDot(line.qty),
       formatDotNumber(line.matTotal),
       formatDotNumber(line.jasaTotal),
       formatDotNumber(line.total)
     ]);
 
-    bodyRows.push(
+    const lopSummaryRows = [
       [
         { content: 'TOTAL', colSpan: 7, styles: { halign: 'center', ...boldRowStyle } },
         { content: formatDotNumber(payload.sumMat), styles: { halign: 'right', ...boldRowStyle } },
@@ -707,24 +707,23 @@ function buildMytaPdf(ctx) {
         { content: '', colSpan: 2, styles: { halign: 'right' } },
         { content: formatDotNumber(lopGrand), styles: { halign: 'right', ...boldRowStyle } }
       ]
-    );
+    ];
 
-    autoTable(doc, {
-      startY: dy,
+    const lopHead = [[
+      'No',
+      'Designator',
+      'Uraian Pekerjaan',
+      'Satuan',
+      'Harga Satuan\nMaterial',
+      'Harga Satuan\nJasa',
+      'Volume',
+      'Total Harga\nMaterial',
+      'Total Harga\nJasa',
+      'Total Harga'
+    ]];
+
+    const lopTableOpts = {
       margin: { top: 24, bottom: 18, left: 15, right: 15 },
-      head: [[
-        'No',
-        'Designator',
-        'Uraian Pekerjaan',
-        'Satuan',
-        'Harga Satuan\nMaterial',
-        'Harga Satuan\nJasa',
-        'Volume',
-        'Total Harga\nMaterial',
-        'Total Harga\nJasa',
-        'Total Harga'
-      ]],
-      body: bodyRows,
       theme: 'grid',
       styles: {
         font: 'helvetica',
@@ -762,22 +761,32 @@ function buildMytaPdf(ctx) {
           drawMytaHeader(doc);
         }
       }
-    });
+    };
 
     if (lopIdx === lopPayloads.length - 1) {
-      let endY = (doc.lastAutoTable?.finalY || dy) + 10;
-      if (endY + 34 > 192) {
-        doc.addPage('a4', 'landscape');
-        drawMytaHeader(doc);
-        endY = 30;
-      }
-      doc.setFont('helvetica', 'bold');
-      doc.setFontSize(8.8);
-      doc.text('PT. TELKOM AKSES', 215, endY, { align: 'center' });
-      endY += 26;
-      drawUnderlineText(doc, String(ctx.signatory.nama || '').toUpperCase(), 215, endY, 'center');
-      endY += 4.3;
-      doc.text(ctx.signatory.jabatanTitle, 215, endY, { align: 'center' });
+      renderTableWithSignature(doc, {
+        orientation: 'landscape',
+        startY: dy,
+        continuationStartY: 28,
+        pageBottomLimit: 192,
+        head: lopHead,
+        contentRows: lopContentRows,
+        summaryRows: lopSummaryRows,
+        tableOptions: lopTableOpts,
+        normalSigGap: 8,
+        normalSigHeight: 33,
+        compactSigGap: 5,
+        compactSigHeight: 27,
+        onContinuationPage: () => drawMytaHeader(doc),
+        drawSignature: drawMytaSingleSig
+      });
+    } else {
+      autoTable(doc, {
+        ...lopTableOpts,
+        startY: dy,
+        head: lopHead,
+        body: [...lopContentRows, ...lopSummaryRows]
+      });
     }
   });
 
@@ -908,8 +917,14 @@ function buildManualPdf(ctx) {
     y += 0.9;
   }
 
-  // Closing + Signatory + Tembusan (keep together on page 2 if near bottom)
-  if (y + 82 > bottomLimit) {
+  // Closing + Signatory + Tembusan stay together when near bottom.
+  const manualClosingP1 = `Untuk Penyelesaian Administrasi dalam rangka pembuatan Perjanjian, Saudara dapat menghubungi Unit Procurement ${ctx.territory.subLabel} ${ctx.branch}`;
+  const manualClosingP2 = 'Demikian kami sampaikan, atas perhatian dan kerjasamanya kami ucapkan terima kasih.';
+  const tembusanH = 4.6 + (ctx.tembusan?.length || 0) * 4.5;
+  const manualClosingTotalH =
+    measureParagraphsHeight(doc, [manualClosingP1, manualClosingP2], maxW, 4.9, 1.0) +
+    6 + 4.8 + 26 + 4.8 + 8 + tembusanH;
+  if (y + manualClosingTotalH > bottomLimit) {
     y = newManualPortraitPage();
   } else {
     y += 3.5;
@@ -917,7 +932,7 @@ function buildManualPdf(ctx) {
 
   y = writeWrappedParagraph(
     doc,
-    `Untuk Penyelesaian Administrasi dalam rangka pembuatan Perjanjian, Saudara dapat menghubungi Unit Procurement Area ${ctx.branch}`,
+    manualClosingP1,
     left,
     y,
     maxW,
@@ -928,7 +943,7 @@ function buildManualPdf(ctx) {
   y += 1;
   y = writeWrappedParagraph(
     doc,
-    'Demikian kami sampaikan, atas perhatian dan kerjasamanya kami ucapkan terima kasih.',
+    manualClosingP2,
     left,
     y,
     maxW,
@@ -958,7 +973,7 @@ function buildManualPdf(ctx) {
     y += 4.5;
   }
 
-  // --- Lampiran Matrix (A4 Landscape, Yellow Headers, Red Category Header) ---
+  // Lampiran Matrix (Portrait when <= 3 LOPs so tables+signature sit cleanly on A4, Landscape otherwise).
   const activeLops = (ctx.record.lokasi || []).filter((l) => String(l.wbs || '').trim() !== '');
   const lopSummaries = activeLops.map((lok) => {
     let matSum = 0;
@@ -971,7 +986,6 @@ function buildManualPdf(ctx) {
     return { lok, matSum, jasaSum, total: matSum + jasaSum };
   });
 
-  // Consolidate unique designators across all LOPs grouped by category
   const desMap = new Map();
   lopSummaries.forEach((entry, lopIdx) => {
     for (const r of entry.lok.boq || []) {
@@ -980,8 +994,10 @@ function buildManualPdf(ctx) {
       const key = rawDes.toUpperCase();
       const khsItem = ctx.khsIndex.get(key) || null;
       const c = calculateBoqRow(r, ctx.khsIndex, ctx.paket);
-      if (!desMap.has(key)) {
-        desMap.set(key, {
+      const modeFlag = c.effectiveMaterial !== null && c.effectiveMaterial > 0 ? 'M' : 'J';
+      const desMapKey = `${key}::${modeFlag}`;
+      if (!desMap.has(desMapKey)) {
+        desMap.set(desMapKey, {
           designator: c.designator || rawDes,
           uraian: c.uraian,
           satuan: c.satuan,
@@ -991,7 +1007,7 @@ function buildManualPdf(ctx) {
           qtyByLop: new Array(lopSummaries.length).fill(0)
         });
       }
-      const agg = desMap.get(key);
+      const agg = desMap.get(desMapKey);
       if (c.effectiveMaterial !== null && c.effectiveMaterial > 0) {
         agg.matUnit = c.effectiveMaterial;
       }
@@ -1008,8 +1024,12 @@ function buildManualPdf(ctx) {
     groupedCats.get(item.kategori).push(item);
   }
 
-  // Split into chunks of max 5 LOP columns per A4 Landscape sheet so columns remain crisp
-  const maxLopsPerSheet = 5;
+  const usePortraitMatrix = lopSummaries.length <= 3;
+  const matrixOrientation = usePortraitMatrix ? 'portrait' : 'landscape';
+  const matrixMarginX = usePortraitMatrix ? 10 : 12;
+  const matrixPageW = usePortraitMatrix ? 210 : 297;
+  const matrixBottomLimit = usePortraitMatrix ? 284 : 196;
+  const maxLopsPerSheet = usePortraitMatrix ? 3 : 5;
   const chunks = [];
   if (lopSummaries.length === 0) {
     chunks.push([]);
@@ -1020,28 +1040,28 @@ function buildManualPdf(ctx) {
   }
 
   chunks.forEach((chunk, chunkIdx) => {
-    doc.addPage('a4', 'landscape');
+    doc.addPage('a4', matrixOrientation);
     const isLastChunk = chunkIdx === chunks.length - 1;
-    let ly = 16;
+    let ly = usePortraitMatrix ? 14 : 16;
     doc.setTextColor(15, 15, 15);
     doc.setFont('helvetica', 'bold');
     doc.setFontSize(8.2);
-    doc.text('LAMPIRAN SURAT PENETAPAN', 12, ly);
+    doc.text('LAMPIRAN SURAT PENETAPAN', matrixMarginX, ly);
     ly += 4;
-    const projLines = doc.splitTextToSize(String(ctx.record.namaPekerjaan || '-'), 210);
-    doc.text('PROJECT', 12, ly);
-    doc.text(':', 42, ly);
+    const projLines = doc.splitTextToSize(String(ctx.record.namaPekerjaan || '-'), matrixPageW - matrixMarginX * 2 - 34);
+    doc.text('PROJECT', matrixMarginX, ly);
+    doc.text(':', matrixMarginX + 30, ly);
     for (const pl of projLines) {
-      doc.text(pl, 45, ly);
+      doc.text(pl, matrixMarginX + 33, ly);
       ly += 3.6;
     }
-    doc.text('MITRA', 12, ly);
-    doc.text(':', 42, ly);
-    doc.text(String(ctx.mitra.nama || '-'), 45, ly);
+    doc.text('MITRA', matrixMarginX, ly);
+    doc.text(':', matrixMarginX + 30, ly);
+    doc.text(String(ctx.mitra.nama || '-'), matrixMarginX + 33, ly);
     ly += 3.6;
-    doc.text('NO. S PENETAPAN', 12, ly);
-    doc.text(':', 42, ly);
-    doc.text(`${ctx.record.nomorSurat || '-'}, ${ctx.tanggalSuratId}`, 45, ly);
+    doc.text('NO. S PENETAPAN', matrixMarginX, ly);
+    doc.text(':', matrixMarginX + 30, ly);
+    doc.text(`${ctx.record.nomorSurat || '-'}, ${ctx.tanggalSuratId}`, matrixMarginX + 33, ly);
     ly += 4.2;
 
     const yellow = [255, 255, 0];
@@ -1065,16 +1085,16 @@ function buildManualPdf(ctx) {
         { content: ctx.paket.replace('-', ' '), colSpan: 2, rowSpan: 3, styles: { fillColor: yellow, halign: 'center', valign: 'middle' } },
         ...chunk.map((c) => ({
           content: String(c.lok.namaLop || '-'),
-          styles: { fillColor: yellow, halign: 'center', valign: 'middle', fontSize: 5.8 }
+          styles: { fillColor: yellow, halign: 'center', valign: 'middle', fontSize: 5.5 }
         }))
       ],
       chunk.map((c) => ({
         content: String(c.lok.pid || '-'),
-        styles: { fillColor: yellow, halign: 'center', valign: 'middle', fontSize: 5.8 }
+        styles: { fillColor: yellow, halign: 'center', valign: 'middle', fontSize: 5.5 }
       })),
       chunk.map((c) => ({
         content: String(c.lok.wbs || '-'),
-        styles: { fillColor: yellow, halign: 'center', valign: 'middle', fontSize: 5.8 }
+        styles: { fillColor: yellow, halign: 'center', valign: 'middle', fontSize: 5.5 }
       })),
       [
         { content: 'Material', styles: { fillColor: yellow, halign: 'center', valign: 'middle' } },
@@ -1087,14 +1107,14 @@ function buildManualPdf(ctx) {
     ];
 
     const colCount = 6 + chunk.length + (isLastChunk ? 1 : 0);
-    const bodyRows = [];
+    const contentRows = [];
     let catIndex = 0;
     let rowSeq = 1;
 
     for (const [catName, items] of groupedCats.entries()) {
       const catLetter = String.fromCharCode(65 + (catIndex % 26));
       catIndex += 1;
-      bodyRows.push([
+      contentRows.push([
         {
           content: catLetter,
           styles: { fillColor: red, textColor: [255, 255, 255], fontStyle: 'bold', halign: 'center' }
@@ -1118,17 +1138,17 @@ function buildManualPdf(ctx) {
         ];
         for (const c of chunk) {
           const q = item.qtyByLop[c.globalIdx] || 0;
-          cells.push({ content: q > 0 ? formatDotNumber(q) : '', styles: { halign: 'right' } });
+          cells.push({ content: q > 0 ? formatQtyDot(q) : '', styles: { halign: 'right' } });
         }
         if (isLastChunk) {
-          cells.push({ content: formatDotDecimal(totalQty), styles: { halign: 'right' } });
+          cells.push({ content: formatDotDecimal(totalQty, 2), styles: { halign: 'right' } });
         }
-        bodyRows.push(cells);
+        contentRows.push(cells);
         rowSeq += 1;
       }
     }
 
-    // Summary rows
+    const summaryRows = [];
     const sumMatRow = [
       { content: '', colSpan: 4, styles: { lineWidth: 0 } },
       { content: 'Material', colSpan: 2, styles: { fontStyle: 'bold' } },
@@ -1151,10 +1171,10 @@ function buildManualPdf(ctx) {
       sumJasaRow.push({ content: formatDotNumber(jasaGrand), styles: { halign: 'right' } });
       sumTotRow.push({ content: formatDotNumber(ctx.total), styles: { halign: 'right', fontStyle: 'bold' } });
     }
-    bodyRows.push(sumMatRow, sumJasaRow, sumTotRow);
+    summaryRows.push(sumMatRow, sumJasaRow, sumTotRow);
 
     if (isLastChunk) {
-      bodyRows.push(
+      summaryRows.push(
         [
           { content: '', colSpan: 4, styles: { lineWidth: 0 } },
           { content: 'PPn', colSpan: 2 + chunk.length, styles: { fontStyle: 'bold' } },
@@ -1175,37 +1195,43 @@ function buildManualPdf(ctx) {
       );
     }
 
-    const totalAvailW = 297 - 24;
-    const fixedW = 8 + 34 + 84 + 15 + 18 + 18 + (isLastChunk ? 22 : 0);
-    const lopColW = chunk.length ? Math.max(20, Math.floor((totalAvailW - fixedW) / chunk.length)) : 20;
+    const availW = doc.internal.pageSize.getWidth() - matrixMarginX * 2;
+    const baseCols = usePortraitMatrix
+      ? { no: 7, des: 23, sat: 12, mat: 15, jasa: 15, jml: isLastChunk ? 17 : 0 }
+      : { no: 8, des: 30, sat: 14, mat: 17, jasa: 17, jml: isLastChunk ? 21 : 0 };
+    const minUraian = usePortraitMatrix ? 36 : 50;
+    let lopColW = usePortraitMatrix
+      ? (chunk.length <= 1 ? 26 : chunk.length === 2 ? 20 : 17)
+      : (chunk.length <= 2 ? 26 : chunk.length === 3 ? 23 : chunk.length === 4 ? 21 : 19);
+    const fixedNoUraian = baseCols.no + baseCols.des + baseCols.sat + baseCols.mat + baseCols.jasa + baseCols.jml;
+    if (chunk.length > 0 && fixedNoUraian + minUraian + lopColW * chunk.length > availW) {
+      lopColW = Number(((availW - fixedNoUraian - minUraian) / chunk.length).toFixed(2));
+    }
     const columnStyles = {
-      0: { cellWidth: 8 },
-      1: { cellWidth: 34 },
-      2: { cellWidth: 84 },
-      3: { cellWidth: 15 },
-      4: { cellWidth: 18 },
-      5: { cellWidth: 18 }
+      0: { cellWidth: baseCols.no },
+      1: { cellWidth: baseCols.des },
+      2: { cellWidth: 'auto', minCellWidth: minUraian },
+      3: { cellWidth: baseCols.sat },
+      4: { cellWidth: baseCols.mat },
+      5: { cellWidth: baseCols.jasa }
     };
     chunk.forEach((_, idx) => {
       columnStyles[6 + idx] = { cellWidth: lopColW };
     });
     if (isLastChunk) {
-      columnStyles[6 + chunk.length] = { cellWidth: 22 };
+      columnStyles[6 + chunk.length] = { cellWidth: baseCols.jml };
     }
 
-    autoTable(doc, {
-      startY: ly,
-      margin: { top: 14, bottom: 16, left: 12, right: 12 },
-      head: headRows,
-      body: bodyRows,
+    const matrixTableOpts = {
+      margin: { top: 14, bottom: 14, left: matrixMarginX, right: matrixMarginX },
       theme: 'grid',
       styles: {
         font: 'helvetica',
-        fontSize: 6.4,
+        fontSize: usePortraitMatrix ? 6.0 : 6.4,
         lineColor: [30, 30, 30],
         lineWidth: 0.2,
         textColor: [15, 15, 15],
-        cellPadding: 1.2,
+        cellPadding: usePortraitMatrix ? 1.05 : 1.2,
         valign: 'middle',
         overflow: 'linebreak'
       },
@@ -1213,29 +1239,49 @@ function buildManualPdf(ctx) {
         fillColor: yellow,
         textColor: [15, 15, 15],
         fontStyle: 'bold',
-        fontSize: 6.5
+        fontSize: usePortraitMatrix ? 6.1 : 6.5
       },
       columnStyles,
       rowPageBreak: 'avoid',
       showHead: 'everyPage'
-    });
+    };
 
     if (isLastChunk) {
-      let sy = (doc.lastAutoTable?.finalY || ly) + 10;
-      if (sy + 34 > 195) {
-        doc.addPage('a4', 'landscape');
-        sy = 24;
-      }
-      doc.setFont('helvetica', 'bold');
-      doc.setFontSize(8.2);
-      const sx = 98;
-      doc.text(`${ctx.branch}, ${ctx.tanggalSuratId}`, sx, sy, { align: 'center' });
-      sy += 4.2;
-      doc.text('PT. TELKOM AKSES', sx, sy, { align: 'center' });
-      sy += 24;
-      drawUnderlineText(doc, String(ctx.signatory.nama || '').toUpperCase(), sx, sy, 'center');
-      sy += 4.2;
-      doc.text(String(ctx.signatory.jabatan || '').toUpperCase(), sx, sy, { align: 'center' });
+      renderTableWithSignature(doc, {
+        orientation: matrixOrientation,
+        startY: ly,
+        continuationStartY: 16,
+        pageBottomLimit: matrixBottomLimit,
+        head: headRows,
+        contentRows,
+        summaryRows,
+        isCategoryRow: (r) => Array.isArray(r) && r.length === 2 && Number(r[1]?.colSpan) > 1,
+        tableOptions: matrixTableOpts,
+        normalSigGap: 8,
+        normalSigHeight: 35,
+        compactSigGap: 5,
+        compactSigHeight: 28,
+        drawSignature: (targetDoc, sigStartY, { compact }) => {
+          let sy = sigStartY;
+          targetDoc.setFont('helvetica', 'bold');
+          targetDoc.setFontSize(8.2);
+          const sx = usePortraitMatrix ? 58 : 98;
+          targetDoc.text(`${ctx.branch}, ${ctx.tanggalSuratId}`, sx, sy, { align: 'center' });
+          sy += 4.2;
+          targetDoc.text('PT. TELKOM AKSES', sx, sy, { align: 'center' });
+          sy += compact ? 18 : 24;
+          drawUnderlineText(targetDoc, String(ctx.signatory.nama || '').toUpperCase(), sx, sy, 'center');
+          sy += 4.2;
+          targetDoc.text(String(ctx.signatory.jabatan || '').toUpperCase(), sx, sy, { align: 'center' });
+        }
+      });
+    } else {
+      autoTable(doc, {
+        ...matrixTableOpts,
+        startY: ly,
+        head: headRows,
+        body: [...contentRows, ...summaryRows]
+      });
     }
   });
 

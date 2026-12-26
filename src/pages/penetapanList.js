@@ -128,7 +128,7 @@ function openPenetapanActionMenu(trigger, item, callbacks) {
   destroyPenetapanActionMenu();
   const menu = getActionMenuEl();
   const actions = getActionsForStatus(item.status);
-  menu.setAttribute('aria-label', `Aksi penetapan #${item.id}`);
+  menu.setAttribute('aria-label', `Aksi penetapan ${item.id}`);
   menu.innerHTML = actions
     .map(
       (act) => `
@@ -333,13 +333,13 @@ export function renderPenetapanListPage(container, state, callbacks) {
 
         <div class="filter-control pen-filter-mid ${f.surat.trim() ? 'is-active' : ''}">
           ${iconSpan('filter')}
-          <label class="sr-only" for="pen-filter-surat">Filter Surat Pesanan atau Penetapan</label>
+          <label class="sr-only" for="pen-filter-surat">Filter Nomor Surat Penetapan</label>
           <input
             id="pen-filter-surat"
             class="filter-input"
             type="search"
             value="${escapeHtml(f.surat)}"
-            placeholder="S. Pesanan"
+            placeholder="S. Penetapan"
             autocomplete="off"
           />
         </div>

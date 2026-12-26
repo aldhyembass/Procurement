@@ -8,6 +8,13 @@ import { bindSortableTable, sortHeaderCell } from '../utils/sort.js';
 const INITIAL_RENDER_LIMIT = 250;
 let sentinelObserver = null;
 
+export function destroyKhsPageResources() {
+  if (sentinelObserver) {
+    sentinelObserver.disconnect();
+    sentinelObserver = null;
+  }
+}
+
 function parseCleanNumber(raw) {
   const digits = String(raw || '').replace(/rp\.?\s*/i, '').replace(/[.,\s]/g, '');
   if (!/^\d+$/.test(digits)) return null;
@@ -53,7 +60,7 @@ export function getActiveKhsSheet(state) {
 export function getFilteredKhsItems(state) {
   const sheet = getActiveKhsSheet(state);
   if (!sheet) return [];
-  const q = state.search.khs.trim().toLowerCase();
+  const q = (state.search.khs || '').trim().toLowerCase();
   const { paket, jenis, satuan, matQuery, jasaQuery } = state.khsFilters;
 
   return sheet.items.filter((item) => {
@@ -64,10 +71,10 @@ export function getFilteredKhsItems(state) {
     if (!matchNumericPrice(price.jasa, jasaQuery)) return false;
     if (!q) return true;
     return (
-      item.designator.toLowerCase().includes(q) ||
-      item.uraian.toLowerCase().includes(q) ||
-      (item.designatorMaterial && item.designatorMaterial.toLowerCase().includes(q)) ||
-      (item.designatorJasa && item.designatorJasa.toLowerCase().includes(q))
+      String(item.designator || '').toLowerCase().includes(q) ||
+      String(item.uraian || '').toLowerCase().includes(q) ||
+      (item.designatorMaterial && String(item.designatorMaterial).toLowerCase().includes(q)) ||
+      (item.designatorJasa && String(item.designatorJasa).toLowerCase().includes(q))
     );
   });
 }
@@ -309,6 +316,7 @@ export function renderKhsPage(container, state, callbacks) {
       allSheets,
       paketMeta: khsMeta.paketMeta,
       onKhsUpdated: () => {
+        callbacks.onKhsPricesUpdated?.();
         renderTableOnly();
       }
     });

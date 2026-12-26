@@ -748,22 +748,146 @@ def extract_naker() -> dict:
     }
 
 
+SAP_AREA_MASTER = {
+    "Makassar": {"paket": "Paket-9", "pgr": "T27", "plant": "7101"},
+    "Pare-Pare": {"paket": "Paket-9", "pgr": "T27", "plant": "7107"},
+    "Parepare": {"paket": "Paket-9", "pgr": "T27", "plant": "7107"},
+    "Kendari": {"paket": "Paket-9", "pgr": "T27", "plant": "7115"},
+    "Palu": {"paket": "Paket-9", "pgr": "T28", "plant": "7206"},
+    "Gorontalo": {"paket": "Paket-8", "pgr": "T28", "plant": "7201"},
+    "Manado": {"paket": "Paket-8", "pgr": "T28", "plant": "7212"},
+    "Ambon": {"paket": "Paket-11", "pgr": "T29", "plant": "7301"},
+    "Sorong": {"paket": "Paket-12", "pgr": "T29", "plant": "7308"},
+    "Jayapura": {"paket": "Paket-12", "pgr": "T29", "plant": "7313"},
+    "Ternate": {"paket": "Paket-11", "pgr": "T28", "plant": "7213"},
+    "Bone": {"paket": "Paket-9", "pgr": "T27", "plant": "7101"},
+}
+
+
+def normalize_sap_key(designator: str) -> str:
+    return clean_text(designator).rstrip("-").strip().upper()
+
+
+def extract_sap() -> dict:
+    sap_src = DATA_SOURCE / "DATA_SAP_&_WH.xlsx"
+    wbs_src = DATA_SOURCE / "KLASIFIKASI_WBS.xlsx"
+
+    sap_sheets = parse_xlsx(sap_src)
+    wbs_sheets = parse_xlsx(wbs_src)
+
+    sap_mapping: list[dict] = []
+    for rnum, row in sap_sheets.get("SAP", []):
+        if rnum < 2:
+            continue
+        khs_des = clean_text(row[1]) if len(row) > 1 else ""
+        sap_id = clean_text(row[2]) if len(row) > 2 else ""
+        if not khs_des or not sap_id or khs_des.upper() == "DESIGNATOR KHS":
+            continue
+        no_raw = clean_text(row[0]) if len(row) > 0 else ""
+        sap_mapping.append(
+            {
+                "no": int(float(no_raw)) if no_raw.replace(".", "", 1).isdigit() else len(sap_mapping) + 1,
+                "designatorKhs": khs_des,
+                "normalizedKey": normalize_sap_key(khs_des),
+                "sapId": sap_id,
+            }
+        )
+
+    alista_mapping: list[dict] = []
+    for rnum, row in sap_sheets.get("ALISTA", []):
+        if rnum < 2:
+            continue
+        alista = clean_text(row[1]) if len(row) > 1 else ""
+        telkom = clean_text(row[2]) if len(row) > 2 else ""
+        khs_mitra = clean_text(row[3]) if len(row) > 3 else ""
+        alista_lookup = clean_text(row[4]) if len(row) > 4 else ""
+        satuan = normalize_unit(clean_text(row[5]) if len(row) > 5 else "")
+        if (not alista and not telkom and not khs_mitra) or alista.upper() == "ALISTA":
+            continue
+        alista_mapping.append(
+            {
+                "alista": alista,
+                "telkom": telkom,
+                "khsMitra": khs_mitra,
+                "alistaLookup": alista_lookup,
+                "satuan": satuan or "-",
+            }
+        )
+
+    icpp_map: dict[str, str] = {}
+    non_icpp_map: dict[str, str] = {}
+    branch_codes: dict[str, str] = {}
+
+    wbs_rows = next(iter(wbs_sheets.values()), [])
+    for rnum, row in wbs_rows:
+        if rnum < 2:
+            continue
+        # Left summary table (cols A-C): WBS code, job type, ICPP/NOK ICPP label.
+        code_a = clean_text(row[0]).upper() if len(row) > 0 else ""
+        jenis_a = clean_text(row[1]) if len(row) > 1 else ""
+        ket_a = clean_text(row[2]).upper() if len(row) > 2 else ""
+        if code_a and re.match(r"^[A-Z]{2}\d{2}$", code_a):
+            if ket_a == "ICPP":
+                icpp_map.setdefault(code_a, jenis_a)
+            elif ket_a in {"NOK ICPP", "NON ICPP"}:
+                non_icpp_map.setdefault(code_a, jenis_a)
+
+        # Canonical ICPP block (cols G-H) and NON ICPP block (cols K-L).
+        icpp_code = clean_text(row[6]).upper() if len(row) > 6 else ""
+        icpp_label = clean_text(row[7]) if len(row) > 7 else ""
+        if icpp_code and re.match(r"^[A-Z]{2}\d{2}$", icpp_code):
+            icpp_map[icpp_code] = icpp_label or icpp_map.get(icpp_code, icpp_code)
+
+        non_code = clean_text(row[10]).upper() if len(row) > 10 else ""
+        non_label = clean_text(row[11]) if len(row) > 11 else ""
+        if non_code and re.match(r"^[A-Z]{2}\d{2}$", non_code):
+            non_icpp_map[non_code] = non_label or non_icpp_map.get(non_code, non_code)
+
+        # Branch code lookup (cols N-O).
+        b_code = clean_text(row[13]) if len(row) > 13 else ""
+        b_name = clean_text(row[14]) if len(row) > 14 else ""
+        if b_code and b_name:
+            branch_codes[b_code] = b_name
+
+    return {
+        "meta": {
+            "sourceFiles": [sap_src.name, wbs_src.name, "pr_sap_spec.md"],
+            "extractedAt": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+            "sapCount": len(sap_mapping),
+            "alistaCount": len(alista_mapping),
+            "icppCount": len(icpp_map),
+            "nonIcppCount": len(non_icpp_map),
+        },
+        "sapMapping": sap_mapping,
+        "alistaMapping": alista_mapping,
+        "wbsClassification": {
+            "icpp": icpp_map,
+            "nonIcpp": non_icpp_map,
+            "branchCodes": branch_codes,
+        },
+        "areaMaster": SAP_AREA_MASTER,
+    }
+
+
 def main() -> None:
     OUT_DIR.mkdir(parents=True, exist_ok=True)
     mitra_data = extract_mitra()
     khs_data = extract_khs()
     pid_data = extract_pid()
     naker_data = extract_naker()
+    sap_data = extract_sap()
 
     mitra_path = OUT_DIR / "mitra.json"
     khs_path = OUT_DIR / "khs.json"
     pid_path = OUT_DIR / "pid.json"
     naker_path = OUT_DIR / "naker.json"
+    sap_path = OUT_DIR / "sap.json"
 
     mitra_path.write_text(json.dumps(mitra_data, ensure_ascii=False, indent=2), encoding="utf-8")
     khs_path.write_text(json.dumps(khs_data, ensure_ascii=False), encoding="utf-8")
     pid_path.write_text(json.dumps(pid_data, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
     naker_path.write_text(json.dumps(naker_data, ensure_ascii=False, indent=2), encoding="utf-8")
+    sap_path.write_text(json.dumps(sap_data, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
 
     print(
         f"mitra.json: {mitra_data['meta']['total']} records "
@@ -783,6 +907,11 @@ def main() -> None:
     print(
         f"naker.json [{naker_data['meta']['sheetName']}]: "
         f"{naker_data['meta']['total']} personel ({naker_data['meta']['totalRoles']} jabatan)"
+    )
+    print(
+        f"sap.json: {sap_data['meta']['sapCount']} SAP mappings, "
+        f"{sap_data['meta']['alistaCount']} ALISTA rows, "
+        f"ICPP={sap_data['meta']['icppCount']}, NON_ICPP={sap_data['meta']['nonIcppCount']}"
     )
 
 

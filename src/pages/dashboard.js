@@ -361,7 +361,7 @@ export function renderDashboardPage(container, state, callbacks) {
   container.querySelectorAll('[data-open-mitra]').forEach((btn) => {
     btn.addEventListener('click', () => {
       const kw = btn.dataset.openMitra.toUpperCase();
-      const found = state.mitraData?.items.find((m) => m.nama.toUpperCase().includes(kw));
+      const found = state.mitraData?.items.find((m) => String(m.nama || '').toUpperCase().includes(kw));
       if (found) {
         openMitraDetailModal(found, {
           onToast: callbacks.showToast,

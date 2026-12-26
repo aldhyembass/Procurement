@@ -62,6 +62,7 @@ def main() -> None:
     khs_gz = gz_b64(DIST / "data" / "khs.json")
     pid_gz = gz_b64(DIST / "data" / "pid.json")
     naker_gz = gz_b64(DIST / "data" / "naker.json")
+    sap_gz = gz_b64(DIST / "data" / "sap.json")
 
     bootstrap = f"""
 (function () {{
@@ -69,7 +70,8 @@ def main() -> None:
     mitra: "{mitra_gz}",
     khs: "{khs_gz}",
     pid: "{pid_gz}",
-    naker: "{naker_gz}"
+    naker: "{naker_gz}",
+    sap: "{sap_gz}"
   }};
 
   async function decodeGzipBase64(b64) {{
@@ -99,6 +101,10 @@ def main() -> None:
     }}
     if (url.includes("data/naker.json")) {{
       const text = await decodeGzipBase64(EMBEDDED.naker);
+      return new Response(text, {{ status: 200, headers: {{ "Content-Type": "application/json" }} }});
+    }}
+    if (url.includes("data/sap.json")) {{
+      const text = await decodeGzipBase64(EMBEDDED.sap);
       return new Response(text, {{ status: 200, headers: {{ "Content-Type": "application/json" }} }});
     }}
     if (origFetch) return origFetch(input, init);

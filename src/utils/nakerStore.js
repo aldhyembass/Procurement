@@ -211,12 +211,24 @@ export function formatDotNumber(value) {
   return String(num).replace(/\B(?=(\d{3})+(?!\d))/g, '.');
 }
 
-export function formatDotDecimal(value) {
+export function formatDotDecimal(value, decimals = 2) {
   const num = Number(value) || 0;
-  const fixed = num.toFixed(2);
+  if (decimals <= 0) return formatDotNumber(num);
+  const fixed = num.toFixed(decimals);
   const [intPart, decPart] = fixed.split('.');
   const intFmt = intPart.replace(/\B(?=(\d{3})+(?!\d))/g, '.');
   return `${intFmt},${decPart}`;
+}
+
+export function formatQtyDot(value) {
+  const num = Number(value) || 0;
+  if (Math.abs(num - Math.round(num)) < 1e-6) {
+    return formatDotNumber(Math.round(num));
+  }
+  const fixed = num.toFixed(2).replace(/0+$/, '').replace(/\.$/, '');
+  const [intPart, decPart] = fixed.split('.');
+  const intFmt = intPart.replace(/\B(?=(\d{3})+(?!\d))/g, '.');
+  return decPart ? `${intFmt},${decPart}` : intFmt;
 }
 
 export function formatJabatanTitle(raw) {
@@ -242,6 +254,68 @@ export function getAreaNameForBranch(branch) {
     return 'BALI NUSRA';
   }
   return 'PAMASUKA';
+}
+
+export function resolveTerritoryByDate(docDateIso, branch) {
+  const branchLabel = String(branch || 'Makassar').trim() || 'Makassar';
+  const branchUpper = branchLabel.toUpperCase();
+  const match = String(docDateIso || '').trim().match(/^(\d{4})-(\d{2})-(\d{2})/);
+
+  if (match) {
+    const ymd = Number(match[1]) * 10000 + Number(match[2]) * 100 + Number(match[3]);
+    if (ymd <= 20231231) {
+      return {
+        topLabel: 'Regional',
+        topLabelUpper: 'REGIONAL',
+        topValue: 'Regional VII',
+        topValueUpper: 'REGIONAL VII',
+        subLabel: 'Witel',
+        subLabelUpper: 'WITEL',
+        periodCode: 'REG7_WITEL',
+        branchLabel,
+        branchUpper
+      };
+    }
+    if (ymd <= 20250228) {
+      return {
+        topLabel: 'Regional',
+        topLabelUpper: 'REGIONAL',
+        topValue: 'Regional VII',
+        topValueUpper: 'REGIONAL VII',
+        subLabel: 'Area',
+        subLabelUpper: 'AREA',
+        periodCode: 'REG7_AREA',
+        branchLabel,
+        branchUpper
+      };
+    }
+    if (ymd <= 20260131) {
+      return {
+        topLabel: 'Regional',
+        topLabelUpper: 'REGIONAL',
+        topValue: 'Regional V',
+        topValueUpper: 'REGIONAL V',
+        subLabel: 'Area',
+        subLabelUpper: 'AREA',
+        periodCode: 'REG5_AREA',
+        branchLabel,
+        branchUpper
+      };
+    }
+  }
+
+  const areaVal = getAreaNameForBranch(branchLabel);
+  return {
+    topLabel: 'Area',
+    topLabelUpper: 'AREA',
+    topValue: areaVal,
+    topValueUpper: areaVal,
+    subLabel: 'Branch',
+    subLabelUpper: 'BRANCH',
+    periodCode: 'AREA_BRANCH',
+    branchLabel,
+    branchUpper
+  };
 }
 
 export function normalizeJabatanList(list, personId = 'naker') {
@@ -527,6 +601,10 @@ function matchByPeriodDate(candidates, docDate) {
     if (target < sortedAsc[0].startDate) {
       return sortedAsc[0];
     }
+    const prior = sortedAsc.filter((p) => p.startDate <= target);
+    if (prior.length) {
+      return prior[prior.length - 1];
+    }
     return sortedAsc[sortedAsc.length - 1];
   }
 
@@ -535,7 +613,8 @@ function matchByPeriodDate(candidates, docDate) {
 }
 
 function gmJabatanMatchesBranch(jabatanUpper, branchLower) {
-  if (['makassar', 'kendari', 'bone', 'parepare'].includes(branchLower)) {
+  const branchKey = String(branchLower || '').replace(/[\s-]+/g, '');
+  if (['makassar', 'kendari', 'bone', 'parepare'].includes(branchKey)) {
     return (
       jabatanUpper === 'GM TA SULBAGSEL' ||
       jabatanUpper === 'GM AREA SULAWESI BAGIAN SELATAN' ||
@@ -543,21 +622,21 @@ function gmJabatanMatchesBranch(jabatanUpper, branchLower) {
       jabatanUpper === 'GM REGIONAL SULBAGSEL'
     );
   }
-  if (branchLower === 'palu') {
+  if (branchKey === 'palu') {
     return (
       jabatanUpper === 'GM AREA PALU' ||
       jabatanUpper === 'GM AREA SULAWESI BAGIAN UTARA' ||
       jabatanUpper === 'GM REGIONAL SULBAGUT'
     );
   }
-  if (['manado', 'gorontalo'].includes(branchLower)) {
+  if (['manado', 'gorontalo'].includes(branchKey)) {
     return (
       jabatanUpper === 'GM AREA MANADO' ||
       jabatanUpper === 'GM AREA SULAWESI BAGIAN UTARA' ||
       jabatanUpper === 'GM REGIONAL SULBAGUT'
     );
   }
-  if (['ambon', 'ternate', 'jayapura', 'sorong'].includes(branchLower)) {
+  if (['ambon', 'ternate', 'jayapura', 'sorong'].includes(branchKey)) {
     return (
       jabatanUpper === 'GM AREA PAPUA & AMBON' ||
       jabatanUpper === 'GM AREA JAYAPURA' ||

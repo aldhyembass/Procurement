@@ -3,8 +3,8 @@ import { iconSpan } from './icons.js';
 
 const OSP_FO_SUBMENUS = [
   { route: 'osp-fo-penetapan', label: 'Penetapan', active: true },
-  { label: 'Kesanggupan', active: false },
-  { label: 'Pesanan', active: false },
+  { route: 'osp-fo-kesanggupan', label: 'Kesanggupan', active: true },
+  { route: 'osp-fo-pesanan', label: 'Pesanan', active: true },
   { label: 'Uji Terima', active: false },
   { label: 'Aktual', active: false },
   { label: 'Material', active: false },
@@ -37,15 +37,24 @@ function renderNavLink(item, route) {
   `;
 }
 
-function renderNavBody({ route, mitraCount, nakerCount, pidMeta, theme, ospFoMenuOpen, isDrawer = false }) {
-  const isOspFoActive = route === 'osp-fo-penetapan' || route === 'osp-fo-create-penetapan';
+function renderNavBody({ route, mitraCount, nakerCount, khsCount, pidMeta, sapMeta, theme, ospFoMenuOpen, isDrawer = false }) {
+  const isPenetapanActive = route === 'osp-fo-penetapan' || route === 'osp-fo-create-penetapan';
+  const isKesanggupanActive = route === 'osp-fo-kesanggupan' || route === 'osp-fo-create-kesanggupan';
+  const isPesananActive = route === 'osp-fo-pesanan' || route === 'osp-fo-create-pesanan';
+  const isOspFoActive = isPenetapanActive || isKesanggupanActive || isPesananActive;
   const submenuId = isDrawer ? 'drawer-ospfo-submenu' : 'desktop-ospfo-submenu';
   const pidSource = pidMeta?.sourceFile || 'PID_SULBAGSEL.xlsx';
   const pidTotal = pidMeta?.total || 0;
+  const sapCount = sapMeta?.sapMappingCount || 0;
+  const periodCount = Number(khsCount) || 5;
 
   const ospFoSubLinks = OSP_FO_SUBMENUS.map((sub) => {
     if (sub.active) {
-      const isSubActive = isOspFoActive;
+      const isSubActive =
+        (sub.route === 'osp-fo-penetapan' && isPenetapanActive) ||
+        (sub.route === 'osp-fo-kesanggupan' && isKesanggupanActive) ||
+        (sub.route === 'osp-fo-pesanan' && isPesananActive) ||
+        route === sub.route;
       return `
         <a
           href="#${sub.route}"
@@ -181,9 +190,10 @@ function renderNavBody({ route, mitraCount, nakerCount, pidMeta, theme, ospFoMen
           </div>
           <p class="notif-item-desc">Unit: <strong>Proc. Makassar (Sulbagsel)</strong></p>
           <p class="notif-item-desc">Sumber Mitra: <strong>DATA_MITRA.xlsx</strong> (${mitraCount || '-'} baris)</p>
-          <p class="notif-item-desc">Sumber KHS: <strong>KONTRAK_HARGA_SATUAN_-_KHS.xlsx</strong> (5 periode)</p>
+          <p class="notif-item-desc">Sumber KHS: <strong>KONTRAK_HARGA_SATUAN_-_KHS.xlsx</strong> (${periodCount} periode)</p>
           <p class="notif-item-desc">Sumber PID: <strong>${escapeHtml(pidSource)}</strong> (${pidTotal ? pidTotal.toLocaleString('id-ID') : '-'} project)</p>
           <p class="notif-item-desc">Sumber Naker: <strong>DATA_NAKER.xlsx</strong> (${nakerCount || '-'} personel)</p>
+          <p class="notif-item-desc">Sumber SAP: <strong>DATA_SAP_&amp;_WH.xlsx</strong> (${sapCount || '-'} mapping)</p>
         </div>
       </div>
     </div>
@@ -195,7 +205,9 @@ export function renderSidebar(container, state) {
     route: state.route,
     mitraCount: state.mitraData?.meta?.total || 0,
     nakerCount: state.nakerData?.meta?.total || 0,
+    khsCount: state.khsData?.meta?.sheetCount || 5,
     pidMeta: state.pidData?.meta || null,
+    sapMeta: state.sapData?.meta || null,
     theme: state.theme,
     ospFoMenuOpen: state.ospFoMenuOpen,
     isDrawer: false
@@ -215,7 +227,9 @@ export function renderDrawer(drawerSheet, state) {
     route: state.route,
     mitraCount: state.mitraData?.meta?.total || 0,
     nakerCount: state.nakerData?.meta?.total || 0,
+    khsCount: state.khsData?.meta?.sheetCount || 5,
     pidMeta: state.pidData?.meta || null,
+    sapMeta: state.sapData?.meta || null,
     theme: state.theme,
     ospFoMenuOpen: state.ospFoMenuOpen,
     isDrawer: true

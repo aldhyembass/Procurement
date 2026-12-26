@@ -277,7 +277,7 @@ export function renderPenetapanFormPage(container, state, callbacks) {
               ${iconSpan('alertTriangle')}
               <div>
                 <strong>Penetapan berstatus Cancel (riwayat).</strong>
-                <div>Surat penetapan #${escapeHtml(existing.id)} telah dibatalkan${
+                <div>Surat penetapan ${escapeHtml(existing.id)} telah dibatalkan${
                   existing.cancelledAt
                     ? ` pada ${escapeHtml(new Date(existing.cancelledAt).toLocaleString('id-ID'))}`
                     : ''
@@ -291,7 +291,7 @@ export function renderPenetapanFormPage(container, state, callbacks) {
                 ${iconSpan('eye')}
                 <div>
                   <strong>Mode View (Hanya Lihat).</strong>
-                  <div>Seluruh data penetapan #${escapeHtml(existing.id)} (${escapeHtml(existing.status)}) dikunci dan tidak dapat diedit pada tampilan ini.</div>
+                  <div>Seluruh data penetapan ${escapeHtml(existing.id)} (${escapeHtml(existing.status)}) dikunci dan tidak dapat diedit pada tampilan ini.</div>
                 </div>
               </div>
             `
@@ -633,7 +633,7 @@ export function renderPenetapanFormPage(container, state, callbacks) {
                   <input
                     type="number"
                     min="0"
-                    step="1"
+                    step="any"
                     class="pen-input-compact pen-qty-input"
                     value="${escapeHtml(row.qty === '' ? '' : row.qty)}"
                     data-qty-input
@@ -1054,6 +1054,19 @@ export function renderPenetapanFormPage(container, state, callbacks) {
       return;
     }
 
+    const hasValidBoq = filledLops.some((l) =>
+      (l.boq || []).some((r) => String(r.designator || '').trim() !== '' && Number(r.qty) > 0)
+    );
+    if (!hasValidBoq) {
+      showFormError(
+        'Tambahkan minimal 1 item BOQ dengan designator dan kuantitas lebih dari 0 sebelum melakukan Submit.'
+      );
+      const firstEmptyTarget =
+        lokasiHost.querySelector('[data-des-input]') || lokasiHost.querySelector('[data-qty-input]');
+      firstEmptyTarget?.focus();
+      return;
+    }
+
     showFormError('');
     destroyPenetapanSuggestPopover();
     callbacks.onSavePenetapan(buildPayload('Done'));
@@ -1083,7 +1096,7 @@ export function renderPenetapanFormPage(container, state, callbacks) {
       message: 'Apakah Anda yakin ingin membatalkan surat penetapan ini?',
       items: [
         {
-          nama: `#${existing.id} - ${existing.mitra || 'Tanpa Mitra'}`,
+          nama: `${existing.id} - ${existing.mitra || 'Tanpa Mitra'}`,
           kontrak: existing.nomorSurat || existing.namaPekerjaan || 'Tanpa nomor surat'
         }
       ],

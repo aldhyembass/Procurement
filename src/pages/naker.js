@@ -435,8 +435,9 @@ export function renderNakerPage(container, state, callbacks) {
     countEl.textContent = `Menampilkan ${rows.length} dari ${meta.total || items.length} naker (${totalRolesVisible} jabatan)`;
 
     if (!rows.length) {
+      const currentQ = (state.search?.naker || '').trim();
       const onlyCategorySelected =
-        Boolean(f.kategori) && !q.trim() && !f.instansi && !f.periodeAwal && !f.periodeAkhir;
+        Boolean(f.kategori) && !currentQ && !f.instansi && !f.periodeAwal && !f.periodeAkhir;
       if (onlyCategorySelected) {
         tableHost.innerHTML = renderEmptyState({
           title: `Belum ada naker pada kategori ${f.kategori}`,

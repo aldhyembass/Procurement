@@ -73,6 +73,7 @@ function openKhsDb() {
   if (dbPromise) return dbPromise;
   dbPromise = new Promise((resolve, reject) => {
     if (typeof indexedDB === 'undefined') {
+      dbPromise = null;
       reject(new Error('IndexedDB tidak tersedia.'));
       return;
     }
@@ -83,8 +84,21 @@ function openKhsDb() {
         db.createObjectStore(STORE_NAME, { keyPath: 'id' });
       }
     };
-    req.onsuccess = () => resolve(req.result);
-    req.onerror = () => reject(req.error || new Error('Gagal membuka IndexedDB KHS.'));
+    req.onsuccess = () => {
+      const db = req.result;
+      db.onclose = () => {
+        dbPromise = null;
+      };
+      db.onversionchange = () => {
+        db.close();
+        dbPromise = null;
+      };
+      resolve(db);
+    };
+    req.onerror = () => {
+      dbPromise = null;
+      reject(req.error || new Error('Gagal membuka IndexedDB KHS.'));
+    };
   });
   return dbPromise;
 }
@@ -330,6 +344,10 @@ export async function saveKhsPeriodDataset({
   extracted
 }) {
   const uploadedAt = new Date().toISOString();
+  const normalizedItems = (extracted.items || []).map((it, idx) => ({
+    ...it,
+    id: `${id}:${idx + 1}`
+  }));
   const record = {
     id,
     label,
@@ -338,7 +356,7 @@ export async function saveKhsPeriodDataset({
     pakets: extracted.pakets,
     jenisList: extracted.jenisList,
     satuanList: extracted.satuanList,
-    items: extracted.items,
+    items: normalizedItems,
     uploadedAt
   };
   const dbOk = await putStoredPeriod(record);
@@ -366,10 +384,10 @@ export async function saveKhsPeriodDataset({
     label,
     shortLabel: buildShortLabel(label),
     pakets: extracted.pakets,
-    total: extracted.items.length,
+    total: normalizedItems.length,
     jenisList: extracted.jenisList,
     satuanList: extracted.satuanList,
-    items: extracted.items.map((it) => ({ ...it, prices: { ...it.prices } })),
+    items: normalizedItems.map((it) => ({ ...it, prices: { ...it.prices } })),
     sourceFile: extracted.sourceFileName,
     extractedSheetName: extracted.sheetName,
     uploadedAt,

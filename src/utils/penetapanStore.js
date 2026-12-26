@@ -1,3 +1,5 @@
+import { compareOspFoIds, nextOspFoId, normalizePenetapanId } from './ospFoIds.js';
+
 const STORAGE_KEY = 'procurement-ospfo-penetapan-v1';
 
 export const PPN_RATE = 0.11;
@@ -198,8 +200,9 @@ export function calculateBoqRow(row, khsIndex, paket) {
   const effectiveJasa = rawJasa;
   const qtyNum = Number(row?.qty);
   const safeQty = Number.isFinite(qtyNum) && qtyNum > 0 ? qtyNum : 0;
-  const unitTotal = (effectiveMaterial ?? 0) + (effectiveJasa ?? 0);
-  const total = Math.round(unitTotal * safeQty);
+  const totalMaterial = effectiveMaterial !== null && safeQty > 0 ? Math.round(effectiveMaterial * safeQty) : 0;
+  const totalJasa = effectiveJasa !== null && safeQty > 0 ? Math.round(effectiveJasa * safeQty) : 0;
+  const total = totalMaterial + totalJasa;
 
   return {
     matched: Boolean(khsItem),
@@ -210,6 +213,8 @@ export function calculateBoqRow(row, khsIndex, paket) {
     effectiveMaterial,
     effectiveJasa,
     qty: safeQty,
+    totalMaterial,
+    totalJasa,
     total
   };
 }
@@ -272,7 +277,7 @@ export function recomputeRecordSummary(record, khsData) {
 export function createDefaultPenetapanSeed() {
   return [
     {
-      id: '0001',
+      id: 'PT0001',
       mitra: 'PT. FAJAR MITRA PERSADA',
       khsId: 'KHS MEI26',
       branch: 'Kendari',
@@ -312,7 +317,7 @@ export function createDefaultPenetapanSeed() {
       ]
     },
     {
-      id: '0002',
+      id: 'PT0002',
       mitra: 'PT. TRIPOLA PANATA',
       khsId: 'KHS MEI26',
       branch: 'Makassar',
@@ -346,7 +351,11 @@ export function createDefaultPenetapanSeed() {
 export function loadPenetapanList(khsData = null) {
   if (memoryPenetapan !== null) {
     return memoryPenetapan.map((item) => {
-      const normalizedItem = { ...item, skema: normalizeSkema(item.skema) };
+      const normalizedItem = {
+        ...item,
+        id: normalizePenetapanId(item.id),
+        skema: normalizeSkema(item.skema)
+      };
       return khsData ? recomputeRecordSummary(normalizedItem, khsData) : normalizedItem;
     });
   }
@@ -367,11 +376,12 @@ export function loadPenetapanList(khsData = null) {
   const list = parsed || createDefaultPenetapanSeed();
   let migrated = false;
   const normalized = list.map((item) => {
+    const canonicalId = normalizePenetapanId(item.id);
     const canonicalSkema = normalizeSkema(item.skema);
-    if (item.skema !== canonicalSkema) {
+    if (String(item.id) !== canonicalId || item.skema !== canonicalSkema) {
       migrated = true;
     }
-    const normalizedItem = { ...item, skema: canonicalSkema };
+    const normalizedItem = { ...item, id: canonicalId, skema: canonicalSkema };
     return khsData ? recomputeRecordSummary(normalizedItem, khsData) : normalizedItem;
   });
   memoryPenetapan = normalized;
@@ -392,36 +402,38 @@ export function savePenetapanList(list) {
 }
 
 export function nextPenetapanId(list) {
-  const maxNum = (Array.isArray(list) ? list : []).reduce((max, item) => {
-    const n = Number.parseInt(String(item?.id || '').replace(/\D/g, ''), 10);
-    return Number.isFinite(n) && n > max ? n : max;
-  }, 0);
-  return String(maxNum + 1).padStart(4, '0');
+  return nextOspFoId('penetapan', list, 'id');
 }
 
 export function upsertPenetapan(list, record) {
   const current = Array.isArray(list) ? [...list] : [];
-  const nextRecord = { ...record, skema: normalizeSkema(record.skema) };
-  const idx = current.findIndex((item) => String(item.id) === String(nextRecord.id));
+  const nextRecord = {
+    ...record,
+    id: normalizePenetapanId(record.id),
+    skema: normalizeSkema(record.skema)
+  };
+  const idx = current.findIndex((item) => normalizePenetapanId(item.id) === nextRecord.id);
   if (idx !== -1) {
     current[idx] = nextRecord;
   } else {
     current.push(nextRecord);
   }
-  current.sort((a, b) => String(a.id).localeCompare(String(b.id), undefined, { numeric: true }));
+  current.sort((a, b) => compareOspFoIds(a.id, b.id));
   const { persisted } = savePenetapanList(current);
   return { list: current, persisted };
 }
 
 export function cancelPenetapanById(list, id) {
   const current = Array.isArray(list) ? [...list] : [];
-  const idx = current.findIndex((item) => String(item.id) === String(id));
+  const targetId = normalizePenetapanId(id);
+  const idx = current.findIndex((item) => normalizePenetapanId(item.id) === targetId);
   if (idx === -1) {
     return { list: current, record: null, persisted: true };
   }
   const now = new Date().toISOString();
   const updated = {
     ...current[idx],
+    id: targetId,
     status: 'Cancel',
     cancelledAt: now,
     updatedAt: now
