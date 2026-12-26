@@ -12,26 +12,65 @@ import { downloadCsv } from './utils/exportCsv.js';
 import { applyKhsOverrides } from './utils/khsStore.js';
 import { applyMitraOverrides, recomputeMitraMeta } from './utils/mitraStore.js';
 import {
+  cancelPenetapanById,
+  loadPenetapanList,
+  recomputeRecordSummary,
+  upsertPenetapan
+} from './utils/penetapanStore.js';
+import { applyPidOverride, buildPidDataset } from './utils/pidStore.js';
+import { applyNakerOverrides, recomputeNakerMeta } from './utils/nakerStore.js';
+import {
   getDashboardExportPayload,
   renderDashboardPage
 } from './pages/dashboard.js';
 import { getKhsExportPayload, renderKhsPage } from './pages/khs.js';
 import { getMitraExportPayload, renderMitraPage } from './pages/mitra.js';
+import { getNakerExportPayload, renderNakerPage } from './pages/naker.js';
+import {
+  destroyPenetapanSuggestPopover,
+  renderPenetapanFormPage
+} from './pages/penetapanForm.js';
+import {
+  destroyPenetapanActionMenu,
+  getPenetapanExportPayload,
+  renderPenetapanListPage
+} from './pages/penetapanList.js';
+import { getPidExportPayload, renderPidPage } from './pages/pid.js';
+import {
+  openPenetapanDownloadModal,
+  openPenetapanPdfModal
+} from './components/modal.js';
 
-const VALID_ROUTES = new Set(['overview', 'mitra', 'khs']);
+const VALID_ROUTES = new Set([
+  'overview',
+  'osp-fo-penetapan',
+  'osp-fo-create-penetapan',
+  'mitra',
+  'khs',
+  'pid',
+  'naker'
+]);
 
 const state = {
   route: readRouteFromHash(),
   theme: loadSavedTheme(),
   sidebarCollapsed: false,
+  ospFoMenuOpen: true,
   loading: true,
   error: null,
   mitraData: null,
   khsData: null,
+  pidData: null,
+  nakerData: null,
+  lastPdfVersion: 'myta',
+  penetapanList: [],
   search: {
     overview: '',
+    penetapan: '',
     mitra: '',
-    khs: ''
+    khs: '',
+    pid: '',
+    naker: ''
   },
   dashboard: {
     statusFilter: 'all',
@@ -44,6 +83,13 @@ const state = {
     status: ''
   },
   mitraSelectedIds: new Set(),
+  nakerFilters: {
+    kategori: '',
+    instansi: '',
+    periodeAwal: '',
+    periodeAkhir: ''
+  },
+  nakerSelectedIds: new Set(),
   khsFilters: {
     sheetId: 'KHS MEI26',
     paket: 'Paket-9',
@@ -51,10 +97,33 @@ const state = {
     satuan: '',
     matQuery: '',
     jasaQuery: ''
+  },
+  pidFilters: {
+    portofolio: '',
+    program: '',
+    fase: '',
+    status: '',
+    sortKey: 'no',
+    sortDir: 'asc',
+    page: 1,
+    pageSize: 100
+  },
+  penetapanFilters: {
+    id: '',
+    mitra: '',
+    uraian: '',
+    surat: '',
+    branch: '',
+    status: ''
+  },
+  penetapanEditor: {
+    mode: 'create',
+    editingId: null
   }
 };
 
 let builtinKhsSheets = [];
+let builtinPidJson = null;
 
 const appEl = document.getElementById('app');
 const sidebarEl = document.getElementById('sidebar');
@@ -108,6 +177,14 @@ function closeAllPopovers() {
 
 function buildNotifications() {
   const items = [];
+  const draftPenetapan = state.penetapanList.filter((p) => p.status === 'Draft Penetapan').length;
+  if (draftPenetapan > 0) {
+    items.push({
+      title: `${draftPenetapan} Penetapan berstatus Draft`,
+      desc: 'Klik untuk membuka daftar surat penetapan OSP-FO.',
+      action: 'open-penetapan'
+    });
+  }
   const nonActive = state.mitraData?.meta?.nonActiveCount || 0;
   if (nonActive > 0) {
     items.push({
@@ -116,23 +193,117 @@ function buildNotifications() {
       action: 'filter-non-active'
     });
   }
-  const latestSheet = state.khsData?.sheets?.[0];
-  if (latestSheet) {
+  const pidActive = state.pidData?.meta?.statusCounts?.Active || 0;
+  if (pidActive > 0) {
     items.push({
-      title: `${latestSheet.label} aktif (${latestSheet.total} item)`,
-      desc: 'Klik untuk membuka katalog harga satuan Paket-9.',
-      action: 'open-khs'
+      title: `${pidActive.toLocaleString('id-ID')} Project ID berstatus Active`,
+      desc: 'Klik untuk membuka daftar lengkap Project ID (PID).',
+      action: 'open-pid'
     });
   }
-  items.push({
-    title: 'Data dashboard Overview berupa sampel desain',
-    desc: 'Nominal tagihan dan grafik mingguan mengikuti Design/Dashboard.png.',
-    action: 'open-overview'
-  });
   return items;
 }
 
+function statusPillHtml(status) {
+  if (status === 'Done') return `<span class="badge badge-done">Done</span>`;
+  if (status === 'Cancel') return `<span class="badge badge-alert">Cancel</span>`;
+  return `<span class="badge badge-warn">Draft Penetapan</span>`;
+}
+
 function pageMetaForRoute(route) {
+  if (route === 'pid') {
+    const total = state.pidData?.meta?.total;
+    return {
+      docTitle: 'Procurement | Project ID (PID)',
+      title: 'Project ID (PID)',
+      subtitleHtml:
+        typeof total === 'number'
+          ? `Data Project ID & WBS SAP - ${total.toLocaleString('id-ID')} project tersedia`
+          : 'Data Project ID & WBS SAP',
+      searchKey: 'pid',
+      searchPlaceholder: 'Cari Project ID, WBS, nama',
+      hideTools: false,
+      badgeHtml: ''
+    };
+  }
+  if (route === 'osp-fo-penetapan') {
+    return {
+      docTitle: 'Procurement | List Penetapan OSP-FO',
+      title: 'List Penetapan',
+      subtitleHtml: 'All Penetapan Pekerjaan OSP-FO Mitra',
+      searchKey: 'penetapan',
+      searchPlaceholder: 'Cari',
+      hideTools: false,
+      badgeHtml: ''
+    };
+  }
+  if (route === 'osp-fo-create-penetapan') {
+    const editingId = state.penetapanEditor?.editingId;
+    const existing =
+      editingId !== null && editingId !== undefined
+        ? state.penetapanList.find((p) => String(p.id) === String(editingId)) || null
+        : null;
+    if (existing && state.penetapanEditor?.mode === 'view') {
+      return {
+        docTitle: `Procurement | View Penetapan #${existing.id}`,
+        title: `Detail Penetapan #${existing.id}`,
+        subtitleHtml:
+          existing.status === 'Cancel'
+            ? 'Mode View (Hanya Lihat) - Riwayat Surat Penetapan (Status Cancel)'
+            : 'Mode View (Hanya Lihat) - Surat Penetapan Pekerjaan',
+        searchKey: 'penetapan',
+        searchPlaceholder: '',
+        hideTools: true,
+        badgeHtml: statusPillHtml(existing.status)
+      };
+    }
+    if (existing && existing.status === 'Cancel') {
+      return {
+        docTitle: `Procurement | Riwayat Penetapan #${existing.id}`,
+        title: `Detail Penetapan #${existing.id}`,
+        subtitleHtml: 'Riwayat Surat Penetapan Pekerjaan (Status Cancel)',
+        searchKey: 'penetapan',
+        searchPlaceholder: '',
+        hideTools: true,
+        badgeHtml: statusPillHtml(existing.status)
+      };
+    }
+    if (existing) {
+      return {
+        docTitle: `Procurement | Edit Penetapan #${existing.id}`,
+        title: `Edit Penetapan #${existing.id}`,
+        subtitleHtml: 'Form Surat Penetapan Pekerjaan',
+        searchKey: 'penetapan',
+        searchPlaceholder: '',
+        hideTools: true,
+        badgeHtml: statusPillHtml(existing.status)
+      };
+    }
+    return {
+      docTitle: 'Procurement | Create Penetapan OSP-FO',
+      title: 'Create Penetapan',
+      subtitleHtml: 'Form Surat Penetapan Pekerjaan',
+      searchKey: 'penetapan',
+      searchPlaceholder: '',
+      hideTools: true,
+      badgeHtml: ''
+    };
+  }
+  if (route === 'naker') {
+    const total = state.nakerData?.meta?.total;
+    return {
+      docTitle: 'Procurement | Naker',
+      title: 'Naker',
+      subtitleHtml:
+        typeof total === 'number'
+          ? `Data Tenaga Kerja & Jabatan Wewenang - ${total} personel terdaftar`
+          : 'Data Tenaga Kerja & Jabatan Wewenang',
+      searchKey: 'naker',
+      searchPlaceholder: 'Cari nama, NIK, jabatan',
+      hideTools: false,
+      badgeHtml: ''
+    };
+  }
   if (route === 'mitra') {
     const total = state.mitraData?.meta?.total;
     return {
@@ -142,7 +313,10 @@ function pageMetaForRoute(route) {
         typeof total === 'number'
           ? `Data Mitra Kerja PT. Telkom Akses - ${total} mitra terdaftar`
           : 'Data Mitra Kerja PT. Telkom Akses',
-      searchPlaceholder: 'Cari mitra, kontrak, area'
+      searchKey: 'mitra',
+      searchPlaceholder: 'Cari mitra, kontrak, area',
+      hideTools: false,
+      badgeHtml: ''
     };
   }
   if (route === 'khs') {
@@ -150,7 +324,10 @@ function pageMetaForRoute(route) {
       docTitle: 'Procurement | Kontrak Harga Satuan',
       title: 'Kontrak Harga Satuan',
       subtitleHtml: 'Harga Satuan Pengadaan Jasa dan Material Pekerjaan OSP_FO',
-      searchPlaceholder: 'Cari designator atau uraian'
+      searchKey: 'khs',
+      searchPlaceholder: 'Cari designator atau uraian',
+      hideTools: false,
+      badgeHtml: ''
     };
   }
   return {
@@ -158,7 +335,10 @@ function pageMetaForRoute(route) {
     title: 'Overview',
     subtitleHtml:
       '<span>Outstanding Pekerjaan Sulbagsel, 1 March to 31 May</span> <span class="badge badge-neutral">Sampel desain</span>',
-    searchPlaceholder: 'Cari PO atau mitra'
+    searchKey: 'overview',
+    searchPlaceholder: 'Cari PO atau mitra',
+    hideTools: false,
+    badgeHtml: ''
   };
 }
 
@@ -180,7 +360,13 @@ function syncTopbarSearch(value) {
 
 function handleExport() {
   let payload;
-  if (state.route === 'mitra' && state.mitraData) {
+  if (state.route === 'naker' && state.nakerData) {
+    payload = getNakerExportPayload(state);
+  } else if (state.route === 'pid' && state.pidData) {
+    payload = getPidExportPayload(state);
+  } else if (state.route === 'osp-fo-penetapan') {
+    payload = getPenetapanExportPayload(state);
+  } else if (state.route === 'mitra' && state.mitraData) {
     payload = getMitraExportPayload(state);
   } else if (state.route === 'khs' && state.khsData) {
     payload = getKhsExportPayload(state);
@@ -202,6 +388,17 @@ function bindShellListeners(root) {
       navigate(link.dataset.navRoute);
       if (drawerEl.open) drawerEl.close();
     });
+  });
+
+  root.querySelector('[data-action="toggle-ospfo"]')?.addEventListener('click', () => {
+    if (state.sidebarCollapsed) {
+      state.sidebarCollapsed = false;
+      state.ospFoMenuOpen = true;
+      navigate('osp-fo-penetapan');
+      return;
+    }
+    state.ospFoMenuOpen = !state.ospFoMenuOpen;
+    renderShell();
   });
 
   root.querySelector('[data-action="toggle-theme"]')?.addEventListener('click', () => {
@@ -245,14 +442,17 @@ function renderShell() {
 
 function renderTopbarSection() {
   const meta = pageMetaForRoute(state.route);
+  const searchKey = meta.searchKey || state.route;
   document.title = meta.docTitle;
   renderTopbar(topbarEl, {
     title: meta.title,
     subtitleHtml: meta.subtitleHtml,
-    searchValue: state.search[state.route],
+    searchValue: state.search[searchKey] || '',
     searchPlaceholder: meta.searchPlaceholder,
     notifications: buildNotifications(),
-    exportLabel: 'Export'
+    exportLabel: 'Export',
+    hideTools: Boolean(meta.hideTools),
+    badgeHtml: meta.badgeHtml || ''
   });
 
   topbarEl.querySelector('#mobile-menu-open-btn')?.addEventListener('click', (event) => {
@@ -263,10 +463,16 @@ function renderTopbarSection() {
   const searchInput = topbarEl.querySelector('#topbar-search-input');
   searchInput?.addEventListener('input', () => {
     const val = searchInput.value;
-    state.search[state.route] = val;
+    state.search[searchKey] = val;
+    if (state.route === 'osp-fo-penetapan') {
+      renderPage();
+      return;
+    }
     const localInput =
       mainEl.querySelector('#mitra-filter-search') ||
-      mainEl.querySelector('#khs-filter-search');
+      mainEl.querySelector('#khs-filter-search') ||
+      mainEl.querySelector('#pid-filter-search') ||
+      mainEl.querySelector('#naker-filter-search');
     if (localInput && localInput.value !== val) {
       localInput.value = val;
       localInput.dispatchEvent(new Event('input', { bubbles: true }));
@@ -276,7 +482,7 @@ function renderTopbarSection() {
   });
 
   topbarEl.querySelector('#topbar-search-clear')?.addEventListener('click', () => {
-    state.search[state.route] = '';
+    state.search[searchKey] = '';
     renderTopbarSection();
     renderPage();
     topbarEl.querySelector('#topbar-search-input')?.focus();
@@ -300,7 +506,23 @@ function renderTopbarSection() {
     btn.addEventListener('click', () => {
       const action = btn.dataset.notifAction;
       closeAllPopovers();
-      if (action === 'filter-non-active') {
+      if (action === 'open-pid') {
+        state.pidFilters = {
+          portofolio: '',
+          program: '',
+          fase: '',
+          status: 'Active',
+          sortKey: 'no',
+          sortDir: 'asc',
+          page: 1,
+          pageSize: 100
+        };
+        navigate('pid');
+      } else if (action === 'open-penetapan') {
+        state.penetapanFilters = { id: '', mitra: '', uraian: '', surat: '', branch: '', status: 'Draft Penetapan' };
+        state.ospFoMenuOpen = true;
+        navigate('osp-fo-penetapan');
+      } else if (action === 'filter-non-active') {
         state.mitraFilters = { batchKontrak: '', area: '', status: 'Non Active' };
         state.search.mitra = '';
         navigate('mitra');
@@ -321,6 +543,129 @@ const pageCallbacks = {
   syncTopbarSearch,
   updateSubtitle,
   showToast,
+  onPidUpdated: (parsed, persisted) => {
+    state.pidData = buildPidDataset(parsed);
+    state.pidFilters = {
+      portofolio: '',
+      program: '',
+      fase: '',
+      status: '',
+      sortKey: 'no',
+      sortDir: 'asc',
+      page: 1,
+      pageSize: state.pidFilters.pageSize || 100
+    };
+    state.search.pid = '';
+    renderAll();
+    showToast(
+      persisted
+        ? `File PID "${parsed.meta.sourceFile}" diterapkan (${parsed.meta.total.toLocaleString('id-ID')} project).`
+        : `File PID "${parsed.meta.sourceFile}" diterapkan di sesi ini (penyimpanan lokal terbatas).`
+    );
+  },
+  onPidReset: () => {
+    if (builtinPidJson) {
+      state.pidData = buildPidDataset(builtinPidJson);
+    }
+    state.pidFilters = {
+      portofolio: '',
+      program: '',
+      fase: '',
+      status: '',
+      sortKey: 'no',
+      sortDir: 'asc',
+      page: 1,
+      pageSize: state.pidFilters.pageSize || 100
+    };
+    state.search.pid = '';
+    renderAll();
+    showToast('Data PID dikembalikan ke file bawaan (PID_SULBAGSEL.xlsx).');
+  },
+  openCreatePenetapan: () => {
+    state.ospFoMenuOpen = true;
+    state.penetapanEditor = { mode: 'create', editingId: null };
+    navigate('osp-fo-create-penetapan', { preserveEditor: true });
+  },
+  openEditPenetapan: (id) => {
+    state.ospFoMenuOpen = true;
+    state.penetapanEditor = { mode: 'edit', editingId: String(id) };
+    navigate('osp-fo-create-penetapan', { preserveEditor: true });
+  },
+  openViewPenetapan: (id) => {
+    state.ospFoMenuOpen = true;
+    state.penetapanEditor = { mode: 'view', editingId: String(id) };
+    navigate('osp-fo-create-penetapan', { preserveEditor: true });
+  },
+  openGeneratePenetapanPdf: (id, versionOverride) => {
+    const record = state.penetapanList.find((p) => String(p.id) === String(id));
+    if (!record) return;
+    const mitraKey = String(record.mitra || '').trim().toUpperCase();
+    const mitra = (state.mitraData?.items || []).find(
+      (m) => String(m.nama || '').trim().toUpperCase() === mitraKey
+    ) || null;
+    openPenetapanPdfModal({
+      record,
+      mitra,
+      khsData: state.khsData,
+      nakerData: state.nakerData,
+      initialVersion: versionOverride || state.lastPdfVersion || 'myta',
+      onVersionUsed: (ver) => {
+        state.lastPdfVersion = ver;
+      },
+      onToast: showToast
+    });
+  },
+  openDownloadPenetapanPdf: (id) => {
+    const record = state.penetapanList.find((p) => String(p.id) === String(id));
+    if (!record) return;
+    const mitraKey = String(record.mitra || '').trim().toUpperCase();
+    const mitra = (state.mitraData?.items || []).find(
+      (m) => String(m.nama || '').trim().toUpperCase() === mitraKey
+    ) || null;
+    openPenetapanDownloadModal({
+      record,
+      mitra,
+      khsData: state.khsData,
+      nakerData: state.nakerData,
+      lastVersion: state.lastPdfVersion || 'myta',
+      onDownloaded: (ver, filename) => {
+        state.lastPdfVersion = ver;
+        showToast(`Mengunduh ${filename}`);
+      },
+      onOpenPreview: (ver) => {
+        pageCallbacks.openGeneratePenetapanPdf(id, ver);
+      }
+    });
+  },
+  onSavePenetapan: (record) => {
+    const { list, persisted } = upsertPenetapan(state.penetapanList, record);
+    state.penetapanList = list;
+    state.penetapanEditor = { mode: 'create', editingId: null };
+    navigate('osp-fo-penetapan');
+    const statusLabel = record.status === 'Done' ? 'disimpan (Done)' : 'disimpan sebagai Draft Penetapan';
+    showToast(
+      persisted
+        ? `Penetapan #${record.id} berhasil ${statusLabel}.`
+        : `Penetapan #${record.id} ${statusLabel} di sesi ini (penyimpanan lokal terbatas).`
+    );
+  },
+  onCancelPenetapan: (id) => {
+    const { list, record, persisted } = cancelPenetapanById(state.penetapanList, id);
+    state.penetapanList = list;
+    state.penetapanEditor = { mode: 'create', editingId: null };
+    navigate('osp-fo-penetapan');
+    if (record) {
+      showToast(
+        persisted
+          ? `Penetapan #${record.id} telah di-Cancel dan tetap tersimpan sebagai history.`
+          : `Penetapan #${record.id} berstatus Cancel pada sesi ini.`
+      );
+    }
+  },
+  onBackToPenetapanList: () => {
+    state.penetapanEditor = { mode: 'create', editingId: null };
+    navigate('osp-fo-penetapan');
+  },
   onMitraUpdated: (updatedMitra) => {
     if (!state.mitraData) return;
     const idx = state.mitraData.items.findIndex((item) => item.id === updatedMitra.id);
@@ -368,7 +713,58 @@ const pageCallbacks = {
         : `${idSet.size} mitra berhasil dihapus.`;
     showToast(msg);
   },
+  onNakerUpdated: (updatedPerson, persisted) => {
+    if (!state.nakerData || !updatedPerson) return;
+    const idx = state.nakerData.items.findIndex((item) => String(item.id) === String(updatedPerson.id));
+    if (idx !== -1) {
+      state.nakerData.items[idx] = { ...updatedPerson };
+      recomputeNakerMeta(state.nakerData);
+      renderAll();
+      showToast(
+        persisted
+          ? `Data naker "${updatedPerson.nama}" berhasil diperbarui.`
+          : `Perubahan "${updatedPerson.nama}" berlaku pada sesi ini (penyimpanan lokal terbatas).`
+      );
+    }
+  },
+  onNakerCreated: (newPerson, persisted) => {
+    if (!state.nakerData || !newPerson) return;
+    state.nakerData.items.unshift({ ...newPerson });
+    recomputeNakerMeta(state.nakerData);
+    renderAll();
+    showToast(
+      persisted
+        ? `Naker "${newPerson.nama}" berhasil ditambahkan.`
+        : `Naker "${newPerson.nama}" ditambahkan pada sesi ini (penyimpanan lokal terbatas).`
+    );
+  },
+  onNakerDeleted: (deletedIds, deletedNames = []) => {
+    if (!state.nakerData) return;
+    const idSet = new Set((Array.isArray(deletedIds) ? deletedIds : [deletedIds]).map(String));
+    state.nakerData.items = state.nakerData.items.filter((item) => !idSet.has(String(item.id)));
+    for (const id of idSet) {
+      state.nakerSelectedIds.delete(id);
+    }
+    recomputeNakerMeta(state.nakerData);
+    if (
+      state.nakerFilters.instansi &&
+      !(state.nakerData.meta?.instansiList || []).includes(state.nakerFilters.instansi)
+    ) {
+      state.nakerFilters.instansi = '';
+    }
+    renderAll();
+    const msg =
+      idSet.size === 1 && deletedNames[0]
+        ? `Naker "${deletedNames[0]}" berhasil dihapus.`
+        : `${idSet.size} data naker berhasil dihapus.`;
+    showToast(msg);
+  },
   onKhsChanged: () => {
+    if (state.khsData) {
+      state.penetapanList = state.penetapanList.map((item) =>
+        recomputeRecordSummary(item, state.khsData)
+      );
+    }
     renderAll();
   },
   onResetBuiltinKhs: (periodId) => {
@@ -379,15 +775,27 @@ const pageCallbacks = {
     const idx = state.khsData.sheets.findIndex((s) => s.id === periodId);
     if (idx !== -1) {
       state.khsData.sheets[idx] = clone;
-      applyKhsOverrides(state.khsData).then(() => renderAll());
+      applyKhsOverrides(state.khsData).then(() => {
+        state.penetapanList = state.penetapanList.map((item) =>
+          recomputeRecordSummary(item, state.khsData)
+        );
+        renderAll();
+      });
     }
   }
 };
 
 function renderPage() {
+  if (state.route !== 'osp-fo-penetapan') {
+    destroyPenetapanActionMenu();
+  }
+  if (state.route !== 'osp-fo-create-penetapan') {
+    destroyPenetapanSuggestPopover();
+  }
+
   if (state.loading) {
     mainEl.innerHTML = renderLoadingState(
-      'Memuat data Mitra (DATA_MITRA.xlsx) dan Kontrak Harga Satuan (KONTRAK_HARGA_SATUAN_-_KHS.xlsx)...'
+      'Memuat data Mitra, KHS, PID_SULBAGSEL, dan DATA_NAKER...'
     );
     return;
   }
@@ -403,7 +811,15 @@ function renderPage() {
     return;
   }
 
-  if (state.route === 'mitra') {
+  if (state.route === 'naker') {
+    renderNakerPage(mainEl, state, pageCallbacks);
+  } else if (state.route === 'pid') {
+    renderPidPage(mainEl, state, pageCallbacks);
+  } else if (state.route === 'osp-fo-penetapan') {
+    renderPenetapanListPage(mainEl, state, pageCallbacks);
+  } else if (state.route === 'osp-fo-create-penetapan') {
+    renderPenetapanFormPage(mainEl, state, pageCallbacks);
+  } else if (state.route === 'mitra') {
     renderMitraPage(mainEl, state, pageCallbacks);
   } else if (state.route === 'khs') {
     renderKhsPage(mainEl, state, pageCallbacks);
@@ -418,8 +834,20 @@ function renderAll() {
   renderPage();
 }
 
-function navigate(route) {
+function navigate(route, options = {}) {
   const target = VALID_ROUTES.has(route) ? route : 'overview';
+  if (target !== 'osp-fo-penetapan') {
+    destroyPenetapanActionMenu();
+  }
+  if (target !== 'osp-fo-create-penetapan') {
+    destroyPenetapanSuggestPopover();
+  }
+  if (target === 'osp-fo-create-penetapan' && !options.preserveEditor) {
+    state.penetapanEditor = { mode: 'create', editingId: null };
+  }
+  if (target === 'osp-fo-penetapan' || target === 'osp-fo-create-penetapan') {
+    state.ospFoMenuOpen = true;
+  }
   state.route = target;
   if (window.location.hash !== `#${target}`) {
     window.location.hash = `#${target}`;
@@ -434,18 +862,27 @@ async function loadData() {
   state.error = null;
   renderPage();
   try {
-    const [mitraRes, khsRes] = await Promise.all([
+    const [mitraRes, khsRes, pidRes, nakerRes] = await Promise.all([
       fetch('./data/mitra.json'),
-      fetch('./data/khs.json')
+      fetch('./data/khs.json'),
+      fetch('./data/pid.json'),
+      fetch('./data/naker.json')
     ]);
-    if (!mitraRes.ok || !khsRes.ok) {
-      throw new Error(`Status respons tidak valid (Mitra: ${mitraRes.status}, KHS: ${khsRes.status}).`);
+    if (!mitraRes.ok || !khsRes.ok || !pidRes.ok || !nakerRes.ok) {
+      throw new Error(
+        `Status respons tidak valid (Mitra: ${mitraRes.status}, KHS: ${khsRes.status}, PID: ${pidRes.status}, Naker: ${nakerRes.status}).`
+      );
     }
     state.mitraData = await mitraRes.json();
     applyMitraOverrides(state.mitraData);
     state.khsData = await khsRes.json();
     builtinKhsSheets = JSON.parse(JSON.stringify(state.khsData.sheets));
     await applyKhsOverrides(state.khsData);
+    builtinPidJson = await pidRes.json();
+    state.pidData = await applyPidOverride(builtinPidJson);
+    state.nakerData = await nakerRes.json();
+    applyNakerOverrides(state.nakerData);
+    state.penetapanList = loadPenetapanList(state.khsData);
     state.loading = false;
     renderAll();
   } catch (err) {
@@ -475,12 +912,20 @@ document.addEventListener('click', (event) => {
 document.addEventListener('keydown', (event) => {
   if (event.key === 'Escape') {
     closeAllPopovers();
+    destroyPenetapanSuggestPopover();
+    destroyPenetapanActionMenu();
   }
 });
 
 window.addEventListener('hashchange', () => {
   const next = readRouteFromHash();
   if (next !== state.route) {
+    if (next === 'osp-fo-create-penetapan') {
+      state.penetapanEditor = { mode: 'create', editingId: null };
+    }
+    if (next === 'osp-fo-penetapan' || next === 'osp-fo-create-penetapan') {
+      state.ospFoMenuOpen = true;
+    }
     state.route = next;
     renderAll();
   }

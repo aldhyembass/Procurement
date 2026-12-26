@@ -1,35 +1,77 @@
 import { escapeHtml } from '../utils/format.js';
 import { iconSpan } from './icons.js';
 
-const ACTIVE_NAV_ITEMS = [
-  { route: 'overview', label: 'Overview', icon: 'overview' },
-  { route: 'mitra', label: 'Mitra', icon: 'mitra', showCount: true },
-  { route: 'khs', label: 'Kontrak Harga Satuan', icon: 'khs' }
+const OSP_FO_SUBMENUS = [
+  { route: 'osp-fo-penetapan', label: 'Penetapan', active: true },
+  { label: 'Kesanggupan', active: false },
+  { label: 'Pesanan', active: false },
+  { label: 'Uji Terima', active: false },
+  { label: 'Aktual', active: false },
+  { label: 'Material', active: false },
+  { label: 'QC Material', title: 'Quality Check Material (Segera hadir)', active: false },
+  { label: 'NPK', title: 'NPK (Segera hadir)', active: false },
+  { label: 'BAST', active: false }
 ];
 
-// TODO: Implement dedicated modules for To Do List, List Tagihan, Inbox, and Pengaturan.
+// TODO: Implement dedicated modules for To Do List, Inbox, and Pengaturan.
 const UPCOMING_NAV_ITEMS = [
   { label: 'To Do List', icon: 'calendar' },
-  { label: 'List Tagihan', icon: 'invoice' },
   { label: 'Inbox', icon: 'inbox' },
   { label: 'Pengaturan', icon: 'settings' }
 ];
 
-function renderNavBody({ route, mitraCount, theme, isDrawer = false }) {
-  const activeLinks = ACTIVE_NAV_ITEMS.map((item) => {
-    const isActive = route === item.route;
+function renderNavLink(item, route) {
+  const isActive = route === item.route;
+  return `
+    <a
+      href="#${item.route}"
+      class="nav-item ${isActive ? 'is-active' : ''}"
+      ${isActive ? 'aria-current="page"' : ''}
+      title="${escapeHtml(item.label)}"
+      data-nav-route="${item.route}"
+    >
+      ${iconSpan(item.icon)}
+      <span class="nav-label">${escapeHtml(item.label)}</span>
+      ${item.badgeCount > 0 ? `<span class="nav-count">${item.badgeCount}</span>` : ''}
+    </a>
+  `;
+}
+
+function renderNavBody({ route, mitraCount, nakerCount, pidMeta, theme, ospFoMenuOpen, isDrawer = false }) {
+  const isOspFoActive = route === 'osp-fo-penetapan' || route === 'osp-fo-create-penetapan';
+  const submenuId = isDrawer ? 'drawer-ospfo-submenu' : 'desktop-ospfo-submenu';
+  const pidSource = pidMeta?.sourceFile || 'PID_SULBAGSEL.xlsx';
+  const pidTotal = pidMeta?.total || 0;
+
+  const ospFoSubLinks = OSP_FO_SUBMENUS.map((sub) => {
+    if (sub.active) {
+      const isSubActive = isOspFoActive;
+      return `
+        <a
+          href="#${sub.route}"
+          class="nav-subitem ${isSubActive ? 'is-sub-active' : ''}"
+          ${isSubActive ? 'aria-current="page"' : ''}
+          title="${escapeHtml(sub.label)}"
+          data-nav-route="${sub.route}"
+        >
+          <span class="nav-subitem-dot" aria-hidden="true"></span>
+          <span class="nav-label">${escapeHtml(sub.label)}</span>
+        </a>
+      `;
+    }
+    const titleText = sub.title || `${sub.label} (Segera hadir)`;
     return `
-      <a
-        href="#${item.route}"
-        class="nav-item ${isActive ? 'is-active' : ''}"
-        ${isActive ? 'aria-current="page"' : ''}
-        title="${escapeHtml(item.label)}"
-        data-nav-route="${item.route}"
+      <button
+        type="button"
+        class="nav-subitem is-disabled"
+        disabled
+        title="${escapeHtml(titleText)}"
+        aria-label="${escapeHtml(sub.label)}, segera hadir"
       >
-        ${iconSpan(item.icon)}
-        <span class="nav-label">${escapeHtml(item.label)}</span>
-        ${item.showCount && mitraCount > 0 ? `<span class="nav-count">${mitraCount}</span>` : ''}
-      </a>
+        <span class="nav-subitem-dot" aria-hidden="true"></span>
+        <span class="nav-label">${escapeHtml(sub.label)}</span>
+        <span class="nav-soon">Segera</span>
+      </button>
     `;
   }).join('');
 
@@ -87,7 +129,32 @@ function renderNavBody({ route, mitraCount, theme, isDrawer = false }) {
           `
       }
       <nav aria-label="Navigasi utama">
-        <div class="nav-section">${activeLinks}</div>
+        <div class="nav-section">
+          ${renderNavLink({ route: 'overview', label: 'Overview', icon: 'overview' }, route)}
+
+          <div class="nav-group">
+            <button
+              type="button"
+              class="nav-item nav-group-toggle ${isOspFoActive ? 'is-active' : ''}"
+              data-action="toggle-ospfo"
+              aria-expanded="${String(Boolean(ospFoMenuOpen))}"
+              aria-controls="${submenuId}"
+              title="OSP-FO"
+            >
+              ${iconSpan('ospFo')}
+              <span class="nav-label">OSP-FO</span>
+              ${iconSpan('chevronDown', 'nav-chevron')}
+            </button>
+            <div class="nav-submenu" id="${submenuId}" ${ospFoMenuOpen ? '' : 'hidden'}>
+              ${ospFoSubLinks}
+            </div>
+          </div>
+
+          ${renderNavLink({ route: 'mitra', label: 'Mitra', icon: 'mitra', badgeCount: mitraCount }, route)}
+          ${renderNavLink({ route: 'khs', label: 'Kontrak Harga Satuan', icon: 'khs' }, route)}
+          ${renderNavLink({ route: 'pid', label: 'Project ID (PID)', icon: 'projectId' }, route)}
+          ${renderNavLink({ route: 'naker', label: 'Naker', icon: 'naker', badgeCount: nakerCount }, route)}
+        </div>
         <div class="nav-divider" aria-hidden="true"></div>
         <p class="nav-group-label">Segera Hadir</p>
         <div class="nav-section">${upcomingButtons}</div>
@@ -115,6 +182,8 @@ function renderNavBody({ route, mitraCount, theme, isDrawer = false }) {
           <p class="notif-item-desc">Unit: <strong>Proc. Makassar (Sulbagsel)</strong></p>
           <p class="notif-item-desc">Sumber Mitra: <strong>DATA_MITRA.xlsx</strong> (${mitraCount || '-'} baris)</p>
           <p class="notif-item-desc">Sumber KHS: <strong>KONTRAK_HARGA_SATUAN_-_KHS.xlsx</strong> (5 periode)</p>
+          <p class="notif-item-desc">Sumber PID: <strong>${escapeHtml(pidSource)}</strong> (${pidTotal ? pidTotal.toLocaleString('id-ID') : '-'} project)</p>
+          <p class="notif-item-desc">Sumber Naker: <strong>DATA_NAKER.xlsx</strong> (${nakerCount || '-'} personel)</p>
         </div>
       </div>
     </div>
@@ -125,7 +194,10 @@ export function renderSidebar(container, state) {
   container.innerHTML = renderNavBody({
     route: state.route,
     mitraCount: state.mitraData?.meta?.total || 0,
+    nakerCount: state.nakerData?.meta?.total || 0,
+    pidMeta: state.pidData?.meta || null,
     theme: state.theme,
+    ospFoMenuOpen: state.ospFoMenuOpen,
     isDrawer: false
   });
   const collapseBtn = container.querySelector('#sidebar-collapse-btn');
@@ -142,7 +214,10 @@ export function renderDrawer(drawerSheet, state) {
   drawerSheet.innerHTML = renderNavBody({
     route: state.route,
     mitraCount: state.mitraData?.meta?.total || 0,
+    nakerCount: state.nakerData?.meta?.total || 0,
+    pidMeta: state.pidData?.meta || null,
     theme: state.theme,
+    ospFoMenuOpen: state.ospFoMenuOpen,
     isDrawer: true
   });
 }

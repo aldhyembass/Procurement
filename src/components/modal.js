@@ -24,13 +24,41 @@ import {
   saveKhsPeriodDates,
   saveReimburseState
 } from '../utils/khsStore.js';
-import { parseKhsXlsxFile } from '../utils/xlsxParser.js';
+import {
+  clearUploadedPidDataset,
+  saveUploadedPidDataset
+} from '../utils/pidStore.js';
+import {
+  buildPenetapanPdfFilename,
+  downloadPenetapanPdf,
+  generatePenetapanPdf
+} from '../utils/penetapanPdf.js';
+import {
+  NAKER_CATEGORIES,
+  createNakerRecord,
+  deleteNakerRecords,
+  formatPeriodRange,
+  formatTanggalIndonesia,
+  getPrimaryJabatan,
+  normalizeJabatanList,
+  resolvePenetapanSignatory,
+  saveNakerOverride
+} from '../utils/nakerStore.js';
+import { parseKhsXlsxFile, parsePidXlsxFile } from '../utils/xlsxParser.js';
 import { iconSpan } from './icons.js';
 
 let modalEl = null;
 let pdfModalEl = null;
 let khsManagerModalEl = null;
 let confirmModalEl = null;
+let activeGeneratedPdfUrl = null;
+
+function revokeGeneratedPdfUrl() {
+  if (activeGeneratedPdfUrl) {
+    URL.revokeObjectURL(activeGeneratedPdfUrl);
+    activeGeneratedPdfUrl = null;
+  }
+}
 
 function installClosedByFallback(dialog) {
   if ('closedBy' in HTMLDialogElement.prototype) return;
@@ -83,6 +111,7 @@ function getPdfModal() {
     pdfModalEl.returnValue = '';
     const frame = pdfModalEl.querySelector('.pdf-viewer-frame');
     if (frame) frame.src = 'about:blank';
+    revokeGeneratedPdfUrl();
   });
   installClosedByFallback(pdfModalEl);
   document.body.appendChild(pdfModalEl);
@@ -111,6 +140,8 @@ export function openConfirmDeleteModal({
   message = 'Apakah Anda yakin ingin menghapus data mitra ini?',
   items = [],
   confirmLabel = 'Ya, Hapus',
+  warningNote = 'Tindakan ini akan menghapus data mitra beserta dokumen PDF terkait dan tidak dapat dibatalkan.',
+  listAriaLabel = 'Daftar mitra yang akan dihapus',
   onConfirm
 }) {
   const dialog = getConfirmModal();
@@ -118,7 +149,7 @@ export function openConfirmDeleteModal({
   const overflowCount = Math.max(0, items.length - visibleItems.length);
   const listHtml = items.length
     ? `
-      <div class="confirm-item-list" aria-label="Daftar mitra yang akan dihapus">
+      <div class="confirm-item-list" aria-label="${escapeHtml(listAriaLabel)}">
         ${visibleItems
           .map(
             (entry) => `
@@ -154,7 +185,7 @@ export function openConfirmDeleteModal({
       <p id="confirm-delete-desc" class="confirm-message">${escapeHtml(message)}</p>
       ${listHtml}
       <p class="confirm-warning-note">
-        Tindakan ini akan menghapus data mitra beserta dokumen PDF terkait dan tidak dapat dibatalkan.
+        ${escapeHtml(warningNote)}
       </p>
     </div>
     <div class="modal-footer">
@@ -222,6 +253,7 @@ function renderAndOpen({ title, subtitle, badgeHtml = '', bodyHtml, footerHtml =
 }
 
 export function openPdfPreviewModal(doc, onError) {
+  revokeGeneratedPdfUrl();
   const blobUrl = getDocumentObjectUrl(doc);
   if (!blobUrl) {
     onError?.('File PDF tidak dapat dibuka untuk preview.');
@@ -2026,3 +2058,1176 @@ export function openKhsManagerModal(khsData, activeSheetId, callbacks = {}) {
     dialog.showModal();
   }
 }
+
+function formatPidModalDate(raw) {
+  const text = String(raw || '').trim();
+  if (!text || text === '-') return '-';
+  const m = text.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (m) return `${m[3]}/${m[2]}/${m[1]}`;
+  return text;
+}
+
+export function openPidDetailModal(record) {
+  if (!record) return;
+  const upperStatus = String(record.status || '').trim().toUpperCase();
+  let badgeClass = 'badge-neutral';
+  if (upperStatus === 'ACTIVE') badgeClass = 'badge-ok';
+  else if (upperStatus === 'BAST' || upperStatus === 'BAST NEW') badgeClass = 'badge-done';
+  else if (upperStatus === 'INIT') badgeClass = 'badge-warn';
+  else if (upperStatus === 'CANCEL') badgeClass = 'badge-alert';
+
+  const hasWbs = Boolean(record.wbs && record.wbs !== '-');
+  const titleText = record.projectId && record.projectId !== '-' ? record.projectId : (record.wbs || `Project #${record.no}`);
+
+  renderAndOpen({
+    title: titleText,
+    subtitle: record.nama || 'Detail Project ID',
+    badgeHtml: record.status ? `<span class="badge ${badgeClass}">${escapeHtml(record.status)}</span>` : '',
+    wide: true,
+    closedBy: 'any',
+    bodyHtml: `
+      <div class="detail-grid">
+        <div class="detail-field">
+          <span class="detail-label">No</span>
+          <span class="detail-value tabular-nums">${formatNumber(record.no)}</span>
+        </div>
+        <div class="detail-field">
+          <span class="detail-label">Project ID</span>
+          <span class="detail-value tabular-nums">${escapeHtml(record.projectId || '-')}</span>
+        </div>
+        <div class="detail-field">
+          <span class="detail-label">Project ID SAP (WBS)</span>
+          <span class="detail-value tabular-nums">${escapeHtml(record.wbs || '-')}</span>
+        </div>
+        <div class="detail-field">
+          <span class="detail-label">Nomor Kontrak</span>
+          <span class="detail-value tabular-nums">${escapeHtml(record.nomorKontrak || '-')}</span>
+        </div>
+        <div class="detail-field span-2">
+          <span class="detail-label">Nama Project</span>
+          <span class="detail-value">${escapeHtml(record.nama || '-')}</span>
+        </div>
+        <div class="detail-field">
+          <span class="detail-label">Portofolio</span>
+          <span class="detail-value">${escapeHtml(record.portofolio || '-')}</span>
+        </div>
+        <div class="detail-field">
+          <span class="detail-label">Program</span>
+          <span class="detail-value">${escapeHtml(record.program || '-')}</span>
+        </div>
+        <div class="detail-field">
+          <span class="detail-label">Jenis Eksekusi</span>
+          <span class="detail-value">${escapeHtml(record.jenisEksekusi || '-')}</span>
+        </div>
+        <div class="detail-field">
+          <span class="detail-label">Tipe Project</span>
+          <span class="detail-value">${escapeHtml(record.tipeProject || '-')}</span>
+        </div>
+        <div class="detail-field">
+          <span class="detail-label">PM</span>
+          <span class="detail-value">${escapeHtml(record.pm || '-')}</span>
+        </div>
+        <div class="detail-field">
+          <span class="detail-label">Customer</span>
+          <span class="detail-value">${escapeHtml(record.customer || '-')}</span>
+        </div>
+        <div class="detail-field">
+          <span class="detail-label">Tanggal Mulai</span>
+          <span class="detail-value tabular-nums">${escapeHtml(formatPidModalDate(record.tanggalMulai))}</span>
+        </div>
+        <div class="detail-field">
+          <span class="detail-label">Tanggal Selesai</span>
+          <span class="detail-value tabular-nums">${escapeHtml(formatPidModalDate(record.tanggalSelesai))}</span>
+        </div>
+        <div class="detail-field">
+          <span class="detail-label">Fase</span>
+          <span class="detail-value">${escapeHtml(record.fase || '-')}</span>
+        </div>
+        <div class="detail-field">
+          <span class="detail-label">Status Project</span>
+          <span class="detail-value">${escapeHtml(record.status || '-')}</span>
+        </div>
+      </div>
+    `,
+    footerHtml: `
+      <div class="modal-footer-split">
+        ${
+          hasWbs
+            ? `<button type="button" class="btn btn-primary" id="copy-pid-wbs-btn">${iconSpan('copy')}Salin WBS</button>`
+            : ''
+        }
+        <form method="dialog">
+          <button type="submit" value="close" class="btn btn-secondary">Tutup</button>
+        </form>
+      </div>
+    `,
+    onMount: (dlg) => {
+      const copyBtn = dlg.querySelector('#copy-pid-wbs-btn');
+      copyBtn?.addEventListener('click', async () => {
+        const original = copyBtn.innerHTML;
+        try {
+          await navigator.clipboard.writeText(record.wbs);
+          copyBtn.innerHTML = `${iconSpan('check')}WBS Tersalin`;
+        } catch {
+          copyBtn.textContent = 'Gagal Menyalin';
+        }
+        window.setTimeout(() => {
+          if (document.body.contains(copyBtn)) copyBtn.innerHTML = original;
+        }, 2200);
+      });
+    }
+  });
+}
+
+export function openPidUploadModal({ currentMeta, onPidUpdated, onPidReset } = {}) {
+  let extracted = null;
+  let parsing = false;
+  let parseError = '';
+  const hiddenFileInput = document.createElement('input');
+  hiddenFileInput.type = 'file';
+  hiddenFileInput.accept = '.xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+  hiddenFileInput.className = 'sr-only';
+  hiddenFileInput.tabIndex = -1;
+
+  const renderModal = () => {
+    const isOverride = Boolean(currentMeta?.isUploadedOverride);
+    let extractHtml = '';
+    if (parsing) {
+      extractHtml = `
+        <div class="khs-extract-summary" role="status">
+          Membaca dan mengekstrak worksheet dari file Excel (.xlsx)...
+        </div>
+      `;
+    } else if (parseError) {
+      extractHtml = `
+        <div class="khs-extract-summary is-error" role="alert">
+          ${escapeHtml(parseError)}
+        </div>
+      `;
+    } else if (extracted?.ok) {
+      const previewRows = extracted.rows
+        .slice(0, 3)
+        .map(
+          (r) => `
+            <tr>
+              <td class="tabular-nums">${escapeHtml(r[1] || '-')}</td>
+              <td class="tabular-nums">${escapeHtml(r[2] || '-')}</td>
+              <td>${escapeHtml(r[3] || '-')}</td>
+              <td>${escapeHtml(r[14] || '-')}</td>
+            </tr>
+          `
+        )
+        .join('');
+      extractHtml = `
+        <div class="khs-extract-summary" role="status">
+          Siap diterapkan: <strong>${escapeHtml(extracted.meta.sourceFile)}</strong>
+          (sheet <strong>${escapeHtml(extracted.meta.sheetName)}</strong>) |
+          <strong>${formatNumber(extracted.meta.total)}</strong> project,
+          <strong>${formatNumber(extracted.meta.wbsCount)}</strong> WBS aktif.
+        </div>
+        <div class="table-region" tabindex="0">
+          <table class="mini-table">
+            <thead>
+              <tr>
+                <th scope="col">Project ID</th>
+                <th scope="col">Project ID SAP</th>
+                <th scope="col">Nama Project</th>
+                <th scope="col">Status</th>
+              </tr>
+            </thead>
+            <tbody>${previewRows}</tbody>
+          </table>
+        </div>
+      `;
+    }
+
+    const footerHtml = isOverride
+      ? `
+        <div class="modal-footer-between">
+          <button type="button" class="btn btn-secondary" id="pid-upload-reset-btn">
+            ${iconSpan('reset')}Kembalikan ke Bawaan
+          </button>
+          <div class="modal-footer-group">
+            <button type="button" class="btn btn-secondary" id="pid-upload-cancel-btn">Batal</button>
+            <button type="button" class="btn btn-primary" id="pid-upload-apply-btn" ${extracted?.ok ? '' : 'disabled'}>
+              ${iconSpan('check')}Terapkan Data PID
+            </button>
+          </div>
+        </div>
+      `
+      : `
+        <div class="modal-footer-split">
+          <button type="button" class="btn btn-secondary" id="pid-upload-cancel-btn">Batal</button>
+          <button type="button" class="btn btn-primary" id="pid-upload-apply-btn" ${extracted?.ok ? '' : 'disabled'}>
+            ${iconSpan('check')}Terapkan Data PID
+          </button>
+        </div>
+      `;
+
+    renderAndOpen({
+      title: 'Upload / Update File PID (.xlsx)',
+      subtitle: 'Unggah file Excel PID terbaru untuk memperbarui daftar Project ID dan lookup WBS pada OSP-FO Penetapan.',
+      wide: true,
+      closedBy: 'any',
+      bodyHtml: `
+        <div class="pid-source-meta">
+          <span>Sumber aktif: <strong>${escapeHtml(currentMeta?.sourceFile || 'PID_SULBAGSEL.xlsx')}</strong> (sheet <strong>${escapeHtml(currentMeta?.sheetName || '-')}</strong>)</span>
+          <span class="tabular-nums" style="color:var(--ink-secondary);">
+            Total ${formatNumber(currentMeta?.total || 0)} project (${formatNumber(currentMeta?.wbsCount || 0)} baris memiliki WBS SAP)${isOverride ? ' | Update lokal browser' : ' | Data bawaan'}
+          </span>
+        </div>
+
+        <div class="pid-dropzone" id="pid-dropzone">
+          ${iconSpan('upload')}
+          <p class="pid-dropzone-title">Pilih atau seret file Excel PID (.xlsx) terbaru</p>
+          <p class="pid-dropzone-sub">Struktur kolom mengikuti PID_SULBAGSEL.xlsx (No, Project ID, Project ID SAP, Nama Project, Portofolio, Nomor Kontrak, Program, Jenis Eksekusi, PM, Tanggal Mulai, Tanggal Selesai, Tipe Project, Fase, Customer, Status Project).</p>
+          <button type="button" class="btn btn-secondary" id="pid-choose-file-btn">
+            ${iconSpan('upload')}Pilih File Excel (.xlsx)
+          </button>
+        </div>
+
+        ${extractHtml}
+      `,
+      footerHtml,
+      onMount: (dlg) => {
+        dlg.appendChild(hiddenFileInput);
+
+        const processFile = async (file) => {
+          if (!file) return;
+          extracted = null;
+          parseError = '';
+          parsing = true;
+          renderModal();
+          const result = await parsePidXlsxFile(file);
+          parsing = false;
+          if (!result.ok) {
+            parseError = result.error || 'Gagal memproses file PID.';
+          } else {
+            extracted = result;
+          }
+          renderModal();
+        };
+
+        hiddenFileInput.onchange = () => {
+          const file = hiddenFileInput.files?.[0];
+          hiddenFileInput.value = '';
+          processFile(file);
+        };
+
+        dlg.querySelector('#pid-choose-file-btn')?.addEventListener('click', () => {
+          hiddenFileInput.click();
+        });
+
+        const dropzone = dlg.querySelector('#pid-dropzone');
+        dropzone?.addEventListener('dragover', (e) => {
+          e.preventDefault();
+          dropzone.classList.add('is-dragover');
+        });
+        dropzone?.addEventListener('dragleave', () => {
+          dropzone.classList.remove('is-dragover');
+        });
+        dropzone?.addEventListener('drop', (e) => {
+          e.preventDefault();
+          dropzone.classList.remove('is-dragover');
+          const file = e.dataTransfer?.files?.[0];
+          if (file) processFile(file);
+        });
+
+        dlg.querySelector('#pid-upload-cancel-btn')?.addEventListener('click', () => {
+          if (dlg.open) dlg.close();
+        });
+
+        dlg.querySelector('#pid-upload-reset-btn')?.addEventListener('click', async () => {
+          await clearUploadedPidDataset();
+          if (dlg.open) dlg.close();
+          onPidReset?.();
+        });
+
+        dlg.querySelector('#pid-upload-apply-btn')?.addEventListener('click', async () => {
+          if (!extracted?.ok) return;
+          const btn = dlg.querySelector('#pid-upload-apply-btn');
+          if (btn) btn.disabled = true;
+          const { persisted } = await saveUploadedPidDataset(extracted);
+          if (dlg.open) dlg.close();
+          onPidUpdated?.(extracted, persisted);
+        });
+      }
+    });
+  };
+
+  renderModal();
+}
+
+function formatSignatoryPeriod(sig) {
+  if (!sig?.startDate) return 'Periode tidak tercatat';
+  const startTxt = formatTanggalIndonesia(sig.startDate);
+  const endTxt = sig.endDate ? formatTanggalIndonesia(sig.endDate) : 'Sekarang';
+  return `${startTxt} s.d. ${endTxt}`;
+}
+
+export function openPenetapanPdfModal({
+  record,
+  mitra,
+  khsData,
+  nakerData,
+  initialVersion = 'myta',
+  onVersionUsed,
+  onToast
+} = {}) {
+  if (!record) return;
+  const dialog = getPdfModal();
+  let currentVersion = initialVersion === 'manual' ? 'manual' : 'myta';
+  let currentResult = null;
+  let currentUrl = null;
+
+  const renderVersion = (version) => {
+    currentVersion = version === 'manual' ? 'manual' : 'myta';
+    revokeGeneratedPdfUrl();
+    currentResult = null;
+    currentUrl = null;
+
+    let errorMsg = '';
+    try {
+      const result = generatePenetapanPdf({
+        version: currentVersion,
+        record,
+        mitra,
+        khsData,
+        nakerData
+      });
+      currentResult = result;
+      currentUrl = URL.createObjectURL(result.blob);
+      activeGeneratedPdfUrl = currentUrl;
+      onVersionUsed?.(currentVersion);
+    } catch (err) {
+      errorMsg = err instanceof Error ? err.message : 'Gagal membuat dokumen PDF Penetapan.';
+    }
+
+    const sig =
+      currentResult?.signatory ||
+      resolvePenetapanSignatory({
+        nakerData,
+        tanggalMulai: record.tanggalMulai,
+        nilaiTotal: record.nilaiTotal,
+        branch: record.branch
+      });
+    const periodTxt = formatSignatoryPeriod(sig);
+    const subtitleTxt = currentResult
+      ? `${currentResult.filename} | ${currentResult.pageCount} halaman A4`
+      : 'Terjadi kesalahan saat menyusun file PDF';
+
+    dialog.innerHTML = `
+      <div class="modal-header">
+        <div style="min-width:0;">
+          <h1 id="pdf-preview-heading" class="modal-title">Generate PDF Penetapan #${escapeHtml(record.id)}</h1>
+          <p class="modal-subtitle">${escapeHtml(subtitleTxt)}</p>
+        </div>
+        <div class="pdf-header-actions">
+          <button type="button" class="btn-compact btn-compact-accent" id="pen-pdf-download-btn" ${currentResult ? '' : 'disabled'}>
+            ${iconSpan('download')}Download PDF
+          </button>
+          ${
+            currentUrl
+              ? `<a class="btn-compact" id="pen-pdf-newtab-link" href="${currentUrl}" target="_blank" rel="noopener">${iconSpan('externalLink')}Tab Baru</a>`
+              : ''
+          }
+          <form method="dialog">
+            <button type="submit" value="close" class="icon-btn" aria-label="Tutup preview PDF" autofocus>
+              ${iconSpan('close')}
+            </button>
+          </form>
+        </div>
+      </div>
+
+      <div class="pen-pdf-toolbar">
+        <div class="pen-pdf-toolbar-top">
+          <div class="pen-pdf-version-tabs" role="group" aria-label="Pilih format versi PDF">
+            <button
+              type="button"
+              id="pdf-ver-myta"
+              class="pen-pdf-ver-btn ${currentVersion === 'myta' ? 'is-active' : ''}"
+              aria-pressed="${currentVersion === 'myta'}"
+            >
+              Versi MYTA
+            </button>
+            <button
+              type="button"
+              id="pdf-ver-manual"
+              class="pen-pdf-ver-btn ${currentVersion === 'manual' ? 'is-active' : ''}"
+              aria-pressed="${currentVersion === 'manual'}"
+            >
+              Versi Manual
+            </button>
+          </div>
+          <span class="pen-pdf-page-chip">
+            ${currentVersion === 'myta' ? 'Format Sistem Telkom Akses (A4)' : 'Format Draft Excel (A4)'}
+          </span>
+        </div>
+
+        <div class="pen-signatory-bar">
+          <div class="pen-signatory-main">
+            <span>Penandatangan: <strong>${escapeHtml(sig.nama)}</strong> (${escapeHtml(sig.jabatanTitle)})${sig.nik ? ` | NIK ${escapeHtml(sig.nik)}` : ''}</span>
+            <span class="pen-signatory-meta">
+              Tgl Penetapan: ${escapeHtml(formatTanggalIndonesia(record.tanggalMulai))} | Branch: ${escapeHtml(record.branch || '-')} | Masa Jabatan: ${escapeHtml(periodTxt)}
+            </span>
+          </div>
+          <span class="pen-signatory-rule">${escapeHtml(sig.reason)}</span>
+        </div>
+      </div>
+
+      <div class="pdf-viewer-body">
+        ${
+          errorMsg
+            ? `<div class="pen-pdf-error" role="alert">${escapeHtml(errorMsg)}</div>`
+            : `
+              <iframe
+                class="pdf-viewer-frame"
+                src="${currentUrl}"
+                title="Preview PDF ${escapeHtml(currentResult.filename)}"
+                width="100%"
+                height="600"
+              ></iframe>
+              <p class="pdf-viewer-fallback">
+                Jika pratinjau PDF tidak tampil di dalam modal, gunakan tombol <strong>Tab Baru</strong> atau <strong>Download PDF</strong> di bagian atas.
+              </p>
+            `
+        }
+      </div>
+    `;
+
+    dialog.querySelector('#pdf-ver-myta')?.addEventListener('click', () => {
+      if (currentVersion !== 'myta') renderVersion('myta');
+    });
+    dialog.querySelector('#pdf-ver-manual')?.addEventListener('click', () => {
+      if (currentVersion !== 'manual') renderVersion('manual');
+    });
+    dialog.querySelector('#pen-pdf-download-btn')?.addEventListener('click', () => {
+      if (!currentResult) return;
+      downloadPenetapanPdf(currentResult);
+      onToast?.(`Mengunduh ${currentResult.filename}`);
+    });
+  };
+
+  renderVersion(currentVersion);
+  if (!dialog.open) {
+    dialog.showModal();
+  }
+}
+
+export function openPenetapanDownloadModal({
+  record,
+  mitra,
+  khsData,
+  nakerData,
+  lastVersion = 'myta',
+  onDownloaded,
+  onOpenPreview
+} = {}) {
+  if (!record) return;
+  const sig = resolvePenetapanSignatory({
+    nakerData,
+    tanggalMulai: record.tanggalMulai,
+    nilaiTotal: record.nilaiTotal,
+    branch: record.branch
+  });
+  const mytaName = buildPenetapanPdfFilename(record, 'myta');
+  const manualName = buildPenetapanPdfFilename(record, 'manual');
+  const recent = lastVersion === 'manual' ? 'manual' : 'myta';
+
+  renderAndOpen({
+    title: `Download PDF Penetapan #${record.id}`,
+    subtitle: record.nomorSurat || record.namaPekerjaan || 'Pilih versi format dokumen A4 yang ingin diunduh.',
+    wide: false,
+    closedBy: 'any',
+    bodyHtml: `
+      <div class="pen-dl-summary">
+        <div class="pen-dl-summary-item">
+          <span class="pen-dl-summary-label">Mitra &amp; Branch</span>
+          <span class="pen-dl-summary-val">${escapeHtml(record.mitra || '-')} (${escapeHtml(record.branch || '-')})</span>
+        </div>
+        <div class="pen-dl-summary-item">
+          <span class="pen-dl-summary-label">Nilai Total (Sebelum PPn)</span>
+          <span class="pen-dl-summary-val tabular-nums">${escapeHtml(formatRupiah(record.nilaiTotal || 0))}</span>
+        </div>
+        <div class="pen-dl-summary-item">
+          <span class="pen-dl-summary-label">Pejabat TTD (${escapeHtml(formatTanggalIndonesia(record.tanggalMulai))})</span>
+          <span class="pen-dl-summary-val">${escapeHtml(sig.nama)} (${escapeHtml(sig.jabatanTitle)})</span>
+        </div>
+        <div class="pen-dl-summary-item">
+          <span class="pen-dl-summary-label">Aturan Kewenangan</span>
+          <span class="pen-dl-summary-val">${escapeHtml(sig.reason)}</span>
+        </div>
+      </div>
+
+      <div class="pen-dl-cards">
+        <div class="pen-dl-card ${recent === 'myta' ? 'is-recent' : ''}">
+          <div style="display:flex;flex-direction:column;gap:6px;">
+            <div class="pen-dl-card-head">
+              <span class="pen-dl-card-title">Versi MYTA</span>
+              ${recent === 'myta' ? '<span class="badge badge-done">Terakhir dipilih</span>' : '<span class="badge badge-neutral">A4</span>'}
+            </div>
+            <p class="pen-dl-card-desc">Format IT Tools Telkom Akses: surat pengantar portrait, Rekap BOQ landscape, dan lampiran per WBS terpisah Material (M-) / Jasa (J-).</p>
+            <p class="pen-dl-card-meta">${escapeHtml(mytaName)}</p>
+          </div>
+          <button type="button" class="btn btn-primary" id="pen-dl-myta-btn">
+            ${iconSpan('download')}Download MYTA
+          </button>
+        </div>
+
+        <div class="pen-dl-card ${recent === 'manual' ? 'is-recent' : ''}">
+          <div style="display:flex;flex-direction:column;gap:6px;">
+            <div class="pen-dl-card-head">
+              <span class="pen-dl-card-title">Versi Manual</span>
+              ${recent === 'manual' ? '<span class="badge badge-done">Terakhir dipilih</span>' : '<span class="badge badge-neutral">A4</span>'}
+            </div>
+            <p class="pen-dl-card-desc">Format draft Excel: surat berbingkai dengan Tembusan dan lampiran matriks BOQ konsolidasi (header kuning &amp; kategori merah).</p>
+            <p class="pen-dl-card-meta">${escapeHtml(manualName)}</p>
+          </div>
+          <button type="button" class="btn btn-secondary" id="pen-dl-manual-btn">
+            ${iconSpan('download')}Download Manual
+          </button>
+        </div>
+      </div>
+    `,
+    footerHtml: `
+      <div class="modal-footer-split">
+        <button type="button" class="btn btn-secondary" id="pen-dl-open-preview-btn">
+          ${iconSpan('eye')}Preview di Modal
+        </button>
+        <form method="dialog">
+          <button type="submit" value="close" class="btn btn-secondary">Tutup</button>
+        </form>
+      </div>
+    `,
+    onMount: (dlg) => {
+      const triggerDownload = (version) => {
+        const result = generatePenetapanPdf({ version, record, mitra, khsData, nakerData });
+        downloadPenetapanPdf(result);
+        if (dlg.open) dlg.close();
+        onDownloaded?.(version, result.filename);
+      };
+
+      dlg.querySelector('#pen-dl-myta-btn')?.addEventListener('click', () => triggerDownload('myta'));
+      dlg.querySelector('#pen-dl-manual-btn')?.addEventListener('click', () => triggerDownload('manual'));
+      dlg.querySelector('#pen-dl-open-preview-btn')?.addEventListener('click', () => {
+        if (dlg.open) dlg.close();
+        onOpenPreview?.(recent);
+      });
+    }
+  });
+}
+
+function buildInstansiDatalistHtml(mitraNames = []) {
+  const options = [...new Set(['PT. Telkom Akses', ...mitraNames.filter(Boolean)])]
+    .sort((a, b) => a.localeCompare(b, 'id'));
+  return `<datalist id="naker-instansi-list">${options
+    .map((name) => `<option value="${escapeHtml(name)}"></option>`)
+    .join('')}</datalist>`;
+}
+
+function renderNakerRoleCardsHtml(roles) {
+  return roles
+    .map((role, idx) => {
+      const catOptions = NAKER_CATEGORIES.map(
+        (cat) => `<option value="${escapeHtml(cat)}" ${role.kategori === cat ? 'selected' : ''}>${escapeHtml(cat)}</option>`
+      ).join('');
+      const badgeText = idx === 0 ? 'Jabatan Utama' : `Additional #${idx + 1}`;
+      return `
+        <div class="naker-role-card" data-naker-role-idx="${idx}" data-role-id="${escapeHtml(role.id || '')}">
+          <div class="naker-role-card-head">
+            <span class="naker-role-card-label">${badgeText}</span>
+            ${
+              roles.length > 1
+                ? `<button type="button" class="btn-compact btn-danger-ghost" data-remove-naker-role="${idx}" aria-label="Hapus ${badgeText}">${iconSpan('trash')}Hapus</button>`
+                : ''
+            }
+          </div>
+          <div class="naker-role-grid">
+            <div class="form-field">
+              <label class="form-label" for="naker-role-title-${idx}">Nama Jabatan <span class="form-required" aria-hidden="true">*</span></label>
+              <input
+                id="naker-role-title-${idx}"
+                name="role_jabatan"
+                class="form-input"
+                type="text"
+                value="${escapeHtml(role.jabatan || '')}"
+                placeholder="Contoh: GM REGIONAL SULBAGSEL"
+                required
+                aria-invalid="false"
+                data-error="naker-role-title-err-${idx}"
+                data-required-msg="Nama jabatan wajib diisi."
+              />
+              <span id="naker-role-title-err-${idx}" class="field-error-msg"></span>
+            </div>
+            <div class="form-field">
+              <label class="form-label" for="naker-role-cat-${idx}">Kategori <span class="form-required" aria-hidden="true">*</span></label>
+              <select
+                id="naker-role-cat-${idx}"
+                name="role_kategori"
+                class="form-select"
+                required
+                aria-invalid="false"
+                data-error="naker-role-cat-err-${idx}"
+              >
+                ${catOptions}
+              </select>
+              <span id="naker-role-cat-err-${idx}" class="field-error-msg"></span>
+            </div>
+            <div class="form-field">
+              <label class="form-label" for="naker-role-start-${idx}">Periode Awal</label>
+              <input
+                id="naker-role-start-${idx}"
+                name="role_start"
+                class="form-input tabular-nums"
+                type="date"
+                value="${escapeHtml(role.startDate || '')}"
+                aria-invalid="false"
+              />
+            </div>
+            <div class="form-field">
+              <label class="form-label" for="naker-role-end-${idx}">Periode Akhir</label>
+              <input
+                id="naker-role-end-${idx}"
+                name="role_end"
+                class="form-input tabular-nums"
+                type="date"
+                value="${escapeHtml(role.endDate || '')}"
+                aria-invalid="false"
+                data-error="naker-role-end-err-${idx}"
+              />
+              <span id="naker-role-end-err-${idx}" class="field-error-msg"></span>
+            </div>
+          </div>
+        </div>
+      `;
+    })
+    .join('');
+}
+
+function captureNakerFormState(dialog) {
+  const form = dialog.querySelector('#naker-edit-form');
+  if (!form) return null;
+  const nama = form.querySelector('#naker-input-nama')?.value ?? '';
+  const nik = form.querySelector('#naker-input-nik')?.value ?? '';
+  const instansi = form.querySelector('#naker-input-instansi')?.value ?? '';
+  const roleCards = [...form.querySelectorAll('[data-naker-role-idx]')];
+  const roles = roleCards.map((card, idx) => ({
+    id: card.dataset.roleId || `role-${Date.now()}-${idx}`,
+    jabatan: card.querySelector('[name="role_jabatan"]')?.value ?? '',
+    kategori: card.querySelector('[name="role_kategori"]')?.value ?? NAKER_CATEGORIES[2],
+    startDate: card.querySelector('[name="role_start"]')?.value ?? '',
+    endDate: card.querySelector('[name="role_end"]')?.value ?? ''
+  }));
+  return { nama, nik, instansi, roles };
+}
+
+function validateNakerForm(form) {
+  let firstInvalid = null;
+  const baseFields = [
+    form.querySelector('#naker-input-nama'),
+    form.querySelector('#naker-input-nik'),
+    form.querySelector('#naker-input-instansi')
+  ];
+  for (const field of baseFields) {
+    if (!field) continue;
+    if (!validateFormField(field) && !firstInvalid) {
+      firstInvalid = field;
+    }
+  }
+  const roleCards = [...form.querySelectorAll('[data-naker-role-idx]')];
+  for (const card of roleCards) {
+    const titleEl = card.querySelector('[name="role_jabatan"]');
+    const startEl = card.querySelector('[name="role_start"]');
+    const endEl = card.querySelector('[name="role_end"]');
+    if (titleEl && !validateFormField(titleEl) && !firstInvalid) {
+      firstInvalid = titleEl;
+    }
+    if (startEl && endEl) {
+      const s = startEl.value.trim();
+      const e = endEl.value.trim();
+      if (s && e && e < s) {
+        setFieldInvalid(endEl, 'Periode akhir tidak boleh lebih awal dari periode awal.');
+        if (!firstInvalid) firstInvalid = endEl;
+      } else {
+        clearFieldInvalid(endEl);
+      }
+    }
+  }
+  return firstInvalid;
+}
+
+function bindNakerFormValidation(form) {
+  form.querySelectorAll('input[required], select[required]').forEach((field) => {
+    field.addEventListener('blur', () => validateFormField(field));
+    field.addEventListener('input', () => {
+      if (field.classList.contains('is-invalid')) validateFormField(field);
+    });
+  });
+  form.querySelectorAll('[data-naker-role-idx]').forEach((card) => {
+    const startEl = card.querySelector('[name="role_start"]');
+    const endEl = card.querySelector('[name="role_end"]');
+    const checkDates = () => {
+      const s = startEl?.value.trim() || '';
+      const e = endEl?.value.trim() || '';
+      if (endEl && s && e && e < s) {
+        setFieldInvalid(endEl, 'Periode akhir tidak boleh lebih awal dari periode awal.');
+      } else if (endEl) {
+        clearFieldInvalid(endEl);
+      }
+    };
+    startEl?.addEventListener('change', checkDates);
+    endEl?.addEventListener('change', checkDates);
+  });
+}
+
+export function openNakerDetailModal(
+  initialPerson,
+  { mitraNames = [], onNakerUpdated, onNakerDeleted, startInEdit = false, focusNewRole = false } = {}
+) {
+  if (!initialPerson) return;
+  let currentPerson = {
+    ...initialPerson,
+    jabatanList: normalizeJabatanList(initialPerson.jabatanList, initialPerson.id)
+  };
+  let draftRoles = currentPerson.jabatanList.map((r) => ({ ...r }));
+  let pendingFocusIdx = -1;
+
+  const renderView = () => {
+    const primary = getPrimaryJabatan(currentPerson);
+    const rolesHtml = currentPerson.jabatanList.length
+      ? currentPerson.jabatanList
+          .map(
+            (r, idx) => `
+              <div class="naker-role-view-item">
+                <div class="naker-role-view-main">
+                  <span class="naker-role-view-title">${escapeHtml(r.jabatan)}</span>
+                  <span class="naker-role-view-meta">
+                    ${idx === 0 ? 'Jabatan Utama' : `Additional #${idx + 1}`} | ${escapeHtml(formatPeriodRange(r.startDate, r.endDate))}
+                  </span>
+                </div>
+                <span class="badge badge-neutral">${escapeHtml(r.kategori)}</span>
+              </div>
+            `
+          )
+          .join('')
+      : `<p class="form-hint">Belum ada jabatan tercatat.</p>`;
+
+    renderAndOpen({
+      title: currentPerson.nama,
+      subtitle: `NIK: ${currentPerson.nik || '-'} | ${currentPerson.instansi || 'PT. Telkom Akses'}`,
+      badgeHtml: `<span class="badge badge-done tabular-nums">${currentPerson.jabatanList.length} jabatan</span>`,
+      wide: true,
+      closedBy: 'any',
+      bodyHtml: `
+        <div class="detail-grid">
+          <div class="detail-field">
+            <span class="detail-label">Nama Lengkap</span>
+            <span class="detail-value">${escapeHtml(currentPerson.nama)}</span>
+          </div>
+          <div class="detail-field">
+            <span class="detail-label">NIK</span>
+            <span class="detail-value tabular-nums">${escapeHtml(currentPerson.nik || '-')}</span>
+          </div>
+          <div class="detail-field">
+            <span class="detail-label">Instansi</span>
+            <span class="detail-value">${escapeHtml(currentPerson.instansi || 'PT. Telkom Akses')}</span>
+          </div>
+          <div class="detail-field">
+            <span class="detail-label">Kategori Utama</span>
+            <span class="detail-value">${escapeHtml(primary.kategori || '-')}</span>
+          </div>
+        </div>
+
+        <section aria-labelledby="naker-roles-view-heading">
+          <div class="section-header-inline">
+            <h2 class="detail-section-title" id="naker-roles-view-heading">Riwayat Jabatan &amp; Additional (${currentPerson.jabatanList.length})</h2>
+            <button type="button" class="btn-compact btn-compact-accent" id="naker-quick-add-role-btn">
+              ${iconSpan('plus')}Tambah Jabatan Additional
+            </button>
+          </div>
+          <div class="naker-role-view-list">${rolesHtml}</div>
+        </section>
+      `,
+      footerHtml: `
+        <div class="modal-footer-between">
+          <button type="button" class="btn btn-danger" id="naker-detail-delete-btn">
+            ${iconSpan('trash')}Hapus Naker
+          </button>
+          <div class="modal-footer-group">
+            <button type="button" class="btn btn-secondary" id="naker-detail-edit-btn">
+              ${iconSpan('edit')}Edit
+            </button>
+            <form method="dialog">
+              <button type="submit" value="close" class="btn btn-secondary">Tutup</button>
+            </form>
+          </div>
+        </div>
+      `,
+      onMount: (dlg) => {
+        dlg.querySelector('#naker-detail-edit-btn')?.addEventListener('click', () => {
+          draftRoles = currentPerson.jabatanList.map((r) => ({ ...r }));
+          if (!draftRoles.length) {
+            draftRoles.push({ id: '', jabatan: '', kategori: NAKER_CATEGORIES[2], startDate: '', endDate: '' });
+          }
+          pendingFocusIdx = -1;
+          renderEdit();
+        });
+        dlg.querySelector('#naker-quick-add-role-btn')?.addEventListener('click', () => {
+          draftRoles = currentPerson.jabatanList.map((r) => ({ ...r }));
+          const lastCat = draftRoles[draftRoles.length - 1]?.kategori || NAKER_CATEGORIES[2];
+          draftRoles.push({
+            id: `${currentPerson.id}-r-${Date.now()}`,
+            jabatan: '',
+            kategori: lastCat,
+            startDate: '',
+            endDate: ''
+          });
+          pendingFocusIdx = draftRoles.length - 1;
+          renderEdit();
+        });
+        dlg.querySelector('#naker-detail-delete-btn')?.addEventListener('click', () => {
+          openConfirmDeleteModal({
+            title: `Hapus "${currentPerson.nama}"?`,
+            message: 'Apakah Anda yakin ingin menghapus data personel ini beserta seluruh riwayat jabatannya?',
+            items: [
+              {
+                nama: currentPerson.nama,
+                kontrak: `NIK: ${currentPerson.nik || '-'} | ${primary.jabatan}`
+              }
+            ],
+            confirmLabel: 'Ya, Hapus',
+            warningNote:
+              'Penghapusan disimpan lokal di browser dan langsung memengaruhi pemilihan pejabat tanda tangan pada PDF Penetapan.',
+            listAriaLabel: 'Detail naker yang akan dihapus',
+            onConfirm: async () => {
+              deleteNakerRecords([currentPerson.id]);
+              if (dlg.open) dlg.close();
+              onNakerDeleted?.([String(currentPerson.id)], [currentPerson.nama]);
+            }
+          });
+        });
+      }
+    });
+  };
+
+  const renderEdit = (formValues = null) => {
+    const vals = formValues || {
+      nama: currentPerson.nama || '',
+      nik: currentPerson.nik || '',
+      instansi: currentPerson.instansi || 'PT. Telkom Akses'
+    };
+
+    renderAndOpen({
+      title: `Edit Naker: ${currentPerson.nama}`,
+      subtitle: 'Tambahkan jabatan additional agar satu personel dapat memegang beberapa jabatan sesuai periode berlaku.',
+      wide: true,
+      closedBy: 'none',
+      bodyHtml: `
+        ${buildInstansiDatalistHtml(mitraNames)}
+        <form id="naker-edit-form" novalidate aria-labelledby="modal-heading">
+          <div class="edit-form-grid">
+            <div class="form-field span-2">
+              <label class="form-label" for="naker-input-nama">Nama Lengkap <span class="form-required" aria-hidden="true">*</span></label>
+              <input
+                id="naker-input-nama"
+                name="nama"
+                class="form-input"
+                type="text"
+                value="${escapeHtml(vals.nama)}"
+                required
+                aria-invalid="false"
+                data-error="naker-nama-err"
+                data-required-msg="Nama lengkap wajib diisi."
+              />
+              <span id="naker-nama-err" class="field-error-msg"></span>
+            </div>
+            <div class="form-field">
+              <label class="form-label" for="naker-input-nik">NIK <span class="form-required" aria-hidden="true">*</span></label>
+              <input
+                id="naker-input-nik"
+                name="nik"
+                class="form-input tabular-nums"
+                type="text"
+                value="${escapeHtml(vals.nik)}"
+                required
+                aria-invalid="false"
+                data-error="naker-nik-err"
+                data-required-msg="NIK wajib diisi."
+                autocorrect="off"
+                spellcheck="false"
+              />
+              <span id="naker-nik-err" class="field-error-msg"></span>
+            </div>
+            <div class="form-field">
+              <label class="form-label" for="naker-input-instansi">Instansi <span class="form-required" aria-hidden="true">*</span></label>
+              <input
+                id="naker-input-instansi"
+                name="instansi"
+                class="form-input"
+                type="text"
+                list="naker-instansi-list"
+                value="${escapeHtml(vals.instansi)}"
+                required
+                aria-invalid="false"
+                data-error="naker-instansi-err"
+                data-required-msg="Instansi wajib diisi."
+              />
+              <span id="naker-instansi-err" class="field-error-msg"></span>
+            </div>
+          </div>
+
+          <fieldset class="edit-fieldset" style="margin-top:16px;">
+            <div class="section-header-inline">
+              <legend class="edit-legend" style="padding:0;">Jabatan &amp; Periode Berlaku (${draftRoles.length})</legend>
+              <button type="button" class="btn-compact btn-compact-accent" id="naker-add-role-btn">
+                ${iconSpan('plus')}Tambah Jabatan Additional
+              </button>
+            </div>
+            <div class="naker-role-edit-list">${renderNakerRoleCardsHtml(draftRoles)}</div>
+          </fieldset>
+        </form>
+      `,
+      footerHtml: `
+        <div class="modal-footer-split">
+          <button type="button" class="btn btn-secondary" id="naker-edit-cancel-btn">Batal</button>
+          <button type="button" class="btn btn-primary" id="naker-edit-save-btn">
+            ${iconSpan('check')}Simpan Perubahan
+          </button>
+        </div>
+      `,
+      onMount: (dlg) => {
+        const form = dlg.querySelector('#naker-edit-form');
+        bindNakerFormValidation(form);
+
+        if (pendingFocusIdx >= 0) {
+          dlg.querySelector(`#naker-role-title-${pendingFocusIdx}`)?.focus();
+          pendingFocusIdx = -1;
+        }
+
+        dlg.querySelector('#naker-add-role-btn')?.addEventListener('click', () => {
+          const snap = captureNakerFormState(dlg);
+          const lastCat = snap?.roles[snap.roles.length - 1]?.kategori || NAKER_CATEGORIES[2];
+          draftRoles = [
+            ...(snap?.roles || draftRoles),
+            { id: `${currentPerson.id}-r-${Date.now()}`, jabatan: '', kategori: lastCat, startDate: '', endDate: '' }
+          ];
+          pendingFocusIdx = draftRoles.length - 1;
+          renderEdit(snap);
+        });
+
+        dlg.querySelectorAll('[data-remove-naker-role]').forEach((btn) => {
+          btn.addEventListener('click', () => {
+            const idx = Number(btn.dataset.removeNakerRole);
+            const snap = captureNakerFormState(dlg);
+            if (!snap || snap.roles.length <= 1) return;
+            draftRoles = snap.roles.filter((_, i) => i !== idx);
+            renderEdit(snap);
+          });
+        });
+
+        dlg.querySelector('#naker-edit-cancel-btn')?.addEventListener('click', () => {
+          renderView();
+        });
+
+        dlg.querySelector('#naker-edit-save-btn')?.addEventListener('click', () => {
+          const firstBad = validateNakerForm(form);
+          if (firstBad) {
+            firstBad.focus();
+            return;
+          }
+          const snap = captureNakerFormState(dlg);
+          const updated = {
+            ...currentPerson,
+            nama: snap.nama.trim(),
+            nik: snap.nik.trim(),
+            instansi: snap.instansi.trim(),
+            jabatanList: normalizeJabatanList(snap.roles, currentPerson.id)
+          };
+          const { record, persisted } = saveNakerOverride(updated);
+          if (record) {
+            currentPerson = record;
+            onNakerUpdated?.(record, persisted);
+          }
+          renderView();
+        });
+      }
+    });
+  };
+
+  if (startInEdit) {
+    if (focusNewRole) {
+      const lastCat = draftRoles[draftRoles.length - 1]?.kategori || NAKER_CATEGORIES[2];
+      draftRoles.push({
+        id: `${currentPerson.id}-r-${Date.now()}`,
+        jabatan: '',
+        kategori: lastCat,
+        startDate: '',
+        endDate: ''
+      });
+      pendingFocusIdx = draftRoles.length - 1;
+    }
+    renderEdit();
+  } else {
+    renderView();
+  }
+}
+
+export function openAddNakerModal({
+  existingItems = [],
+  mitraNames = [],
+  defaultKategori = '',
+  onNakerCreated
+} = {}) {
+  const initCat = NAKER_CATEGORIES.includes(defaultKategori) ? defaultKategori : NAKER_CATEGORIES[2];
+  let draftRoles = [
+    { id: `new-r-0`, jabatan: '', kategori: initCat, startDate: '', endDate: '' }
+  ];
+  let pendingFocusIdx = -1;
+
+  const renderForm = (formValues = null) => {
+    const vals = formValues || {
+      nama: '',
+      nik: '',
+      instansi: 'PT. Telkom Akses'
+    };
+
+    renderAndOpen({
+      title: 'Tambah Naker Baru',
+      subtitle: 'Satu personel dapat langsung memiliki lebih dari satu jabatan (Jabatan Additional) dengan periode masing-masing.',
+      wide: true,
+      closedBy: 'none',
+      bodyHtml: `
+        ${buildInstansiDatalistHtml(mitraNames)}
+        <form id="naker-edit-form" novalidate aria-labelledby="modal-heading">
+          <div class="edit-form-grid">
+            <div class="form-field span-2">
+              <label class="form-label" for="naker-input-nama">Nama Lengkap <span class="form-required" aria-hidden="true">*</span></label>
+              <input
+                id="naker-input-nama"
+                name="nama"
+                class="form-input"
+                type="text"
+                value="${escapeHtml(vals.nama)}"
+                placeholder="Nama lengkap personel"
+                required
+                aria-invalid="false"
+                data-error="naker-nama-err"
+                data-required-msg="Nama lengkap wajib diisi."
+              />
+              <span id="naker-nama-err" class="field-error-msg"></span>
+            </div>
+            <div class="form-field">
+              <label class="form-label" for="naker-input-nik">NIK <span class="form-required" aria-hidden="true">*</span></label>
+              <input
+                id="naker-input-nik"
+                name="nik"
+                class="form-input tabular-nums"
+                type="text"
+                value="${escapeHtml(vals.nik)}"
+                placeholder="Nomor Induk Karyawan"
+                required
+                aria-invalid="false"
+                data-error="naker-nik-err"
+                data-required-msg="NIK wajib diisi."
+                autocorrect="off"
+                spellcheck="false"
+              />
+              <span id="naker-nik-err" class="field-error-msg"></span>
+            </div>
+            <div class="form-field">
+              <label class="form-label" for="naker-input-instansi">Instansi <span class="form-required" aria-hidden="true">*</span></label>
+              <input
+                id="naker-input-instansi"
+                name="instansi"
+                class="form-input"
+                type="text"
+                list="naker-instansi-list"
+                value="${escapeHtml(vals.instansi)}"
+                placeholder="PT. Telkom Akses atau nama Mitra"
+                required
+                aria-invalid="false"
+                data-error="naker-instansi-err"
+                data-required-msg="Instansi wajib diisi."
+              />
+              <span id="naker-instansi-err" class="field-error-msg"></span>
+            </div>
+          </div>
+
+          <fieldset class="edit-fieldset" style="margin-top:16px;">
+            <div class="section-header-inline">
+              <legend class="edit-legend" style="padding:0;">Jabatan &amp; Periode Berlaku (${draftRoles.length})</legend>
+              <button type="button" class="btn-compact btn-compact-accent" id="naker-add-role-btn">
+                ${iconSpan('plus')}Tambah Jabatan Additional
+              </button>
+            </div>
+            <div class="naker-role-edit-list">${renderNakerRoleCardsHtml(draftRoles)}</div>
+          </fieldset>
+        </form>
+      `,
+      footerHtml: `
+        <div class="modal-footer-split">
+          <form method="dialog">
+            <button type="submit" value="cancel" class="btn btn-secondary">Batal</button>
+          </form>
+          <button type="button" class="btn btn-primary" id="naker-add-save-btn">
+            ${iconSpan('plus')}Simpan Naker
+          </button>
+        </div>
+      `,
+      onMount: (dlg) => {
+        const form = dlg.querySelector('#naker-edit-form');
+        bindNakerFormValidation(form);
+
+        if (pendingFocusIdx >= 0) {
+          dlg.querySelector(`#naker-role-title-${pendingFocusIdx}`)?.focus();
+          pendingFocusIdx = -1;
+        }
+
+        dlg.querySelector('#naker-add-role-btn')?.addEventListener('click', () => {
+          const snap = captureNakerFormState(dlg);
+          const lastCat = snap?.roles[snap.roles.length - 1]?.kategori || initCat;
+          draftRoles = [
+            ...(snap?.roles || draftRoles),
+            { id: `new-r-${Date.now()}`, jabatan: '', kategori: lastCat, startDate: '', endDate: '' }
+          ];
+          pendingFocusIdx = draftRoles.length - 1;
+          renderForm(snap);
+        });
+
+        dlg.querySelectorAll('[data-remove-naker-role]').forEach((btn) => {
+          btn.addEventListener('click', () => {
+            const idx = Number(btn.dataset.removeNakerRole);
+            const snap = captureNakerFormState(dlg);
+            if (!snap || snap.roles.length <= 1) return;
+            draftRoles = snap.roles.filter((_, i) => i !== idx);
+            renderForm(snap);
+          });
+        });
+
+        dlg.querySelector('#naker-add-save-btn')?.addEventListener('click', () => {
+          const firstBad = validateNakerForm(form);
+          if (firstBad) {
+            firstBad.focus();
+            return;
+          }
+          const snap = captureNakerFormState(dlg);
+          const { record, persisted } = createNakerRecord(
+            {
+              nama: snap.nama,
+              nik: snap.nik,
+              instansi: snap.instansi,
+              jabatanList: snap.roles
+            },
+            existingItems
+          );
+          if (dlg.open) dlg.close();
+          onNakerCreated?.(record, persisted);
+        });
+      }
+    });
+  };
+
+  renderForm();
+}
+
+

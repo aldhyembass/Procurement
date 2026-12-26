@@ -7,7 +7,7 @@ import json
 import re
 import xml.etree.ElementTree as ET
 import zipfile
-from datetime import datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -514,16 +514,256 @@ def extract_khs() -> dict:
     }
 
 
+PID_HEADERS = [
+    "No",
+    "Project ID",
+    "Project ID SAP",
+    "Nama Project",
+    "Portofolio",
+    "Nomor Kontrak",
+    "Program",
+    "Jenis Eksekusi",
+    "PM",
+    "Tanggal Mulai",
+    "Tanggal Selesai",
+    "Tipe Project",
+    "Fase",
+    "Customer",
+    "Status Project",
+]
+
+
+def parse_excel_date(val: object) -> str:
+    text = clean_text(val)
+    if not text or text == "-":
+        return ""
+    if re.match(r"^\d{4}-\d{2}-\d{2}$", text):
+        return text
+    try:
+        num = float(text)
+        if 20000 <= num <= 80000:
+            return (date(1899, 12, 30) + timedelta(days=int(round(num)))).isoformat()
+    except ValueError:
+        pass
+    return text
+
+
+def extract_pid() -> dict:
+    src = DATA_SOURCE / "PID_SULBAGSEL.xlsx"
+    sheets = parse_xlsx(src)
+    sheet_name = next(iter(sheets.keys()))
+    raw_rows = sheets[sheet_name]
+    rows_out: list[list[str]] = []
+    wbs_count = 0
+
+    for rnum, row in raw_rows:
+        if rnum <= 1:
+            continue
+        vals = [clean_text(row[c]) if c < len(row) else "" for c in range(len(PID_HEADERS))]
+        if not any(vals[1:]):
+            continue
+        if not vals[0]:
+            vals[0] = str(len(rows_out) + 1)
+        vals[9] = parse_excel_date(vals[9])
+        vals[10] = parse_excel_date(vals[10])
+        if vals[2] and vals[2] != "-":
+            wbs_count += 1
+        rows_out.append(vals)
+
+    return {
+        "meta": {
+            "sourceFile": src.name,
+            "sheetName": sheet_name,
+            "extractedAt": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+            "total": len(rows_out),
+            "wbsCount": wbs_count,
+            "headers": PID_HEADERS,
+        },
+        "rows": rows_out,
+    }
+
+
+NAKER_CATEGORIES = [
+    "Level OSM, HOREG, EVP",
+    "Level GM, PMO",
+    "Level MGR",
+    "Tim WareHouse",
+    "Tim Waspang TA",
+    "Tim Waspang Mitra",
+    "Staff Admin TA",
+    "Staff Admin Mitra",
+    "Tim Verifikator Area",
+    "Tim Teknisi Lapangan",
+]
+
+
+def _classify_naker_category(section: str, jabatan_upper: str) -> str:
+    if section == "pimpinan":
+        if (
+            jabatan_upper.startswith("OSM")
+            or jabatan_upper.startswith("HEAD OF REGIONAL")
+            or jabatan_upper.startswith("EVP AREA")
+        ):
+            return "Level OSM, HOREG, EVP"
+        if jabatan_upper.startswith("GM ") or jabatan_upper.startswith("HEAD OF PMO"):
+            return "Level GM, PMO"
+        return "Level MGR"
+    if section == "pengawas":
+        if "WASPANG" in jabatan_upper:
+            return "Tim Waspang TA"
+        return "Level MGR"
+    if section == "mgr":
+        return "Level MGR"
+    if section == "warehouse":
+        return "Tim WareHouse"
+    return "Level MGR"
+
+
+def extract_naker() -> dict:
+    src = DATA_SOURCE / "DATA_NAKER.xlsx"
+    sheets = parse_xlsx(src)
+    sheet_name = next(iter(sheets.keys()))
+    raw_rows = sheets[sheet_name]
+
+    section = "pimpinan"
+    current_gm_start = ""
+    current_gm_end = ""
+    current_high_start = ""
+    current_high_end = ""
+    current_mgr_start = ""
+    current_mgr_end = ""
+
+    people_by_key: dict[str, dict] = {}
+    role_dedupe_by_key: dict[str, set[tuple[str, str, str]]] = {}
+
+    for rnum, row in raw_rows:
+        if rnum <= 1:
+            continue
+        jabatan = clean_text(row[0]) if len(row) > 0 else ""
+        if not jabatan:
+            continue
+        upper = jabatan.upper()
+
+        # Detect section headers and skip them.
+        if "JABATAN PIMPINAN" in upper:
+            section = "pimpinan"
+            continue
+        if "JABATAN TIM PENGAWAS" in upper:
+            section = "pengawas"
+            continue
+        if "JABATAN MGR" in upper:
+            section = "mgr"
+            continue
+        if "JABATAN OFF GUDANG" in upper:
+            section = "warehouse"
+            continue
+
+        nik = clean_text(row[1]) if len(row) > 1 else ""
+        nama = clean_text(row[2]) if len(row) > 2 else ""
+        if not nama:
+            continue
+        if nama.upper() in {"NAMA", "NAMA WASPANG", "JABATAN"}:
+            continue
+
+        raw_start = parse_excel_date(row[3]) if len(row) > 3 else ""
+        raw_end = parse_excel_date(row[4]) if len(row) > 4 else ""
+
+        start_d = raw_start
+        end_d = raw_end
+        if section == "pimpinan":
+            if upper.startswith("GM "):
+                if raw_start:
+                    current_gm_start = raw_start
+                    current_gm_end = raw_end
+                start_d = raw_start or current_gm_start
+                end_d = raw_end or current_gm_end
+            elif (
+                upper.startswith("OSM")
+                or upper.startswith("HEAD OF REGIONAL")
+                or upper.startswith("EVP AREA")
+            ):
+                if raw_start:
+                    current_high_start = raw_start
+                    current_high_end = raw_end
+                start_d = raw_start or current_high_start
+                end_d = raw_end or current_high_end
+            elif "SHARED SERVICE" in upper:
+                if raw_start:
+                    current_mgr_start = raw_start
+                    current_mgr_end = raw_end
+                start_d = raw_start or current_mgr_start
+                end_d = raw_end or current_mgr_end
+            else:
+                start_d = raw_start
+                end_d = raw_end
+
+        kategori = _classify_naker_category(section, upper)
+        person_key = nik.strip() if nik.strip() else nama.upper()
+
+        if person_key not in people_by_key:
+            people_by_key[person_key] = {
+                "id": f"naker-{len(people_by_key) + 1}",
+                "nik": nik,
+                "nama": nama,
+                "instansi": "PT. Telkom Akses",
+                "jabatanList": [],
+            }
+            role_dedupe_by_key[person_key] = set()
+
+        dedupe_sig = (upper, start_d, end_d)
+        if dedupe_sig in role_dedupe_by_key[person_key]:
+            continue
+        role_dedupe_by_key[person_key].add(dedupe_sig)
+
+        role_idx = len(people_by_key[person_key]["jabatanList"]) + 1
+        people_by_key[person_key]["jabatanList"].append(
+            {
+                "id": f"{people_by_key[person_key]['id']}-r{role_idx}",
+                "jabatan": jabatan,
+                "kategori": kategori,
+                "startDate": start_d,
+                "endDate": end_d,
+            }
+        )
+
+    items = list(people_by_key.values())
+    total_roles = 0
+    for person in items:
+        dated = [r for r in person["jabatanList"] if r["startDate"] or r["endDate"]]
+        undated = [r for r in person["jabatanList"] if not (r["startDate"] or r["endDate"])]
+        dated.sort(key=lambda r: (r["endDate"] or r["startDate"], r["startDate"]), reverse=True)
+        person["jabatanList"] = dated + undated
+        total_roles += len(person["jabatanList"])
+
+    return {
+        "meta": {
+            "sourceFile": src.name,
+            "sheetName": sheet_name,
+            "extractedAt": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+            "total": len(items),
+            "totalRoles": total_roles,
+            "categories": NAKER_CATEGORIES,
+        },
+        "items": items,
+    }
+
+
 def main() -> None:
     OUT_DIR.mkdir(parents=True, exist_ok=True)
     mitra_data = extract_mitra()
     khs_data = extract_khs()
+    pid_data = extract_pid()
+    naker_data = extract_naker()
 
     mitra_path = OUT_DIR / "mitra.json"
     khs_path = OUT_DIR / "khs.json"
+    pid_path = OUT_DIR / "pid.json"
+    naker_path = OUT_DIR / "naker.json"
 
     mitra_path.write_text(json.dumps(mitra_data, ensure_ascii=False, indent=2), encoding="utf-8")
     khs_path.write_text(json.dumps(khs_data, ensure_ascii=False), encoding="utf-8")
+    pid_path.write_text(json.dumps(pid_data, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
+    naker_path.write_text(json.dumps(naker_data, ensure_ascii=False, indent=2), encoding="utf-8")
 
     print(
         f"mitra.json: {mitra_data['meta']['total']} records "
@@ -536,6 +776,14 @@ def main() -> None:
             f"pakets={sh['pakets']}, jenis={len(sh['jenisList'])}, satuan={len(sh['satuanList'])}, "
             f"skippedSections={khs_data['meta']['skippedSectionRows'][sh['id']]}"
         )
+    print(
+        f"pid.json [{pid_data['meta']['sheetName']}]: {pid_data['meta']['total']} records "
+        f"({pid_data['meta']['wbsCount']} WBS)"
+    )
+    print(
+        f"naker.json [{naker_data['meta']['sheetName']}]: "
+        f"{naker_data['meta']['total']} personel ({naker_data['meta']['totalRoles']} jabatan)"
+    )
 
 
 if __name__ == "__main__":

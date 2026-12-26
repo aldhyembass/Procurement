@@ -6,6 +6,7 @@ from __future__ import annotations
 import base64
 import gzip
 import re
+import subprocess
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -47,15 +48,28 @@ def main() -> None:
         raise FileNotFoundError("dist/assets bundle not found. Run 'npm run build' first.")
 
     css = inline_latin_font(css_files[0].read_text(encoding="utf-8"))
-    js = js_files[0].read_text(encoding="utf-8").replace("</script", "<\\/script")
+    js_raw = js_files[0].read_text(encoding="utf-8")
+    if re.search(r"\bimport\.meta\b", js_raw):
+        raise RuntimeError(
+            "Standalone build aborted: dist bundle contains 'import.meta', which fails inside a classic <script> tag."
+        )
+    if re.search(r"\bexport\s*\{", js_raw) or re.search(r"(?:^|[;\n])\s*export\s+", js_raw):
+        raise RuntimeError(
+            "Standalone build aborted: dist bundle contains ES module 'export' syntax, which fails inside a classic <script> tag."
+        )
+    js = re.sub(r"</script", r"<\\/script", js_raw, flags=re.IGNORECASE)
     mitra_gz = gz_b64(DIST / "data" / "mitra.json")
     khs_gz = gz_b64(DIST / "data" / "khs.json")
+    pid_gz = gz_b64(DIST / "data" / "pid.json")
+    naker_gz = gz_b64(DIST / "data" / "naker.json")
 
     bootstrap = f"""
 (function () {{
   const EMBEDDED = {{
     mitra: "{mitra_gz}",
-    khs: "{khs_gz}"
+    khs: "{khs_gz}",
+    pid: "{pid_gz}",
+    naker: "{naker_gz}"
   }};
 
   async function decodeGzipBase64(b64) {{
@@ -79,6 +93,14 @@ def main() -> None:
       const text = await decodeGzipBase64(EMBEDDED.khs);
       return new Response(text, {{ status: 200, headers: {{ "Content-Type": "application/json" }} }});
     }}
+    if (url.includes("data/pid.json")) {{
+      const text = await decodeGzipBase64(EMBEDDED.pid);
+      return new Response(text, {{ status: 200, headers: {{ "Content-Type": "application/json" }} }});
+    }}
+    if (url.includes("data/naker.json")) {{
+      const text = await decodeGzipBase64(EMBEDDED.naker);
+      return new Response(text, {{ status: 200, headers: {{ "Content-Type": "application/json" }} }});
+    }}
     if (origFetch) return origFetch(input, init);
     throw new Error("Offline fetch unsupported for: " + url);
   }};
@@ -98,7 +120,7 @@ def main() -> None:
     />
     <meta
       name="description"
-      content="Standalone offline prototype aplikasi Procurement PT. Telkom Akses (Overview, Data Mitra, dan Kontrak Harga Satuan)."
+      content="Standalone offline prototype aplikasi Procurement PT. Telkom Akses (Overview, OSP-FO Penetapan, Data Mitra, dan Kontrak Harga Satuan)."
     />
     <style>{css}</style>
   </head>
@@ -124,6 +146,30 @@ def main() -> None:
 """
 
     OUT_FILE.write_text(html, encoding="utf-8")
+
+    # Verify every embedded <script> block parses cleanly as a classic non-module script.
+    node_check = (
+        "const fs = require('fs');"
+        "const html = fs.readFileSync(process.argv[1], 'utf8');"
+        "const scripts = [...html.matchAll(/<script[^>]*>([\\s\\S]*?)<\\/script>/gi)];"
+        "if (scripts.length < 2) throw new Error('Expected at least 2 inline scripts, got ' + scripts.length);"
+        "scripts.forEach((m, i) => {"
+        "  try { new Function(m[1]); }"
+        "  catch (err) { throw new Error('Script #' + i + ' failed classic parse: ' + err.name + ': ' + err.message); }"
+        "});"
+        "console.log('Standalone classic-script parse OK (' + scripts.length + ' scripts)');"
+    )
+    proc = subprocess.run(
+        ["node", "-e", node_check, str(OUT_FILE)],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    if proc.returncode != 0:
+        raise RuntimeError(
+            f"Standalone classic-script syntax check failed:\n{proc.stderr or proc.stdout}"
+        )
+    print(proc.stdout.strip())
     print(f"Wrote {OUT_FILE} ({OUT_FILE.stat().st_size / 1024:.1f} KB)")
 
 

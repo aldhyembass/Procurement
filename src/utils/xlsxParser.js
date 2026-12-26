@@ -505,3 +505,194 @@ export async function parseKhsXlsxFile(fileOrBuffer, options = {}) {
     };
   }
 }
+
+export const PID_DEFAULT_HEADERS = [
+  'No',
+  'Project ID',
+  'Project ID SAP',
+  'Nama Project',
+  'Portofolio',
+  'Nomor Kontrak',
+  'Program',
+  'Jenis Eksekusi',
+  'PM',
+  'Tanggal Mulai',
+  'Tanggal Selesai',
+  'Tipe Project',
+  'Fase',
+  'Customer',
+  'Status Project'
+];
+
+export function parseExcelDateCell(val) {
+  const text = cleanText(val);
+  if (!text || text === '-') return '';
+  if (/^\d{4}-\d{2}-\d{2}$/.test(text)) return text;
+  const slashMatch = text.match(/^(\d{1,2})[/-](\d{1,2})[/-](\d{4})$/);
+  if (slashMatch) {
+    const dd = String(slashMatch[1]).padStart(2, '0');
+    const mm = String(slashMatch[2]).padStart(2, '0');
+    return `${slashMatch[3]}-${mm}-${dd}`;
+  }
+  const num = Number(text);
+  if (Number.isFinite(num) && num >= 20000 && num <= 80000) {
+    const epochMs = Date.UTC(1899, 11, 30) + Math.round(num) * 86400000;
+    const d = new Date(epochMs);
+    if (!Number.isNaN(d.getTime())) {
+      const yyyy = d.getUTCFullYear();
+      const mm = String(d.getUTCMonth() + 1).padStart(2, '0');
+      const dd = String(d.getUTCDate()).padStart(2, '0');
+      return `${yyyy}-${mm}-${dd}`;
+    }
+  }
+  return text;
+}
+
+const PID_HEADER_ALIASES = [
+  ['no', ['NO', 'NO.']],
+  ['projectId', ['PROJECT ID', 'PID']],
+  ['wbs', ['PROJECT ID SAP', 'WBS', 'ID WBS']],
+  ['nama', ['NAMA PROJECT', 'NAMA LOP', 'PROJECT NAME']],
+  ['portofolio', ['PORTOFOLIO', 'PORTFOLIO']],
+  ['nomorKontrak', ['NOMOR KONTRAK', 'NO KONTRAK', 'NO. KONTRAK']],
+  ['program', ['PROGRAM']],
+  ['jenisEksekusi', ['JENIS EKSEKUSI']],
+  ['pm', ['PM', 'PROJECT MANAGER']],
+  ['tanggalMulai', ['TANGGAL MULAI', 'TGL MULAI', 'START DATE']],
+  ['tanggalSelesai', ['TANGGAL SELESAI', 'TGL SELESAI', 'END DATE']],
+  ['tipeProject', ['TIPE PROJECT', 'TIPE']],
+  ['fase', ['FASE', 'PHASE']],
+  ['customer', ['CUSTOMER', 'PELANGGAN']],
+  ['status', ['STATUS PROJECT', 'STATUS']]
+];
+
+function detectPidHeaderLayout(rows) {
+  const maxScan = Math.min(rows.length, 15);
+  for (let i = 0; i < maxScan; i += 1) {
+    const upperCells = (rows[i].cells || []).map((c) => cleanText(c).toUpperCase());
+    const hasPid = upperCells.some((c) => c === 'PROJECT ID' || c === 'PROJECT ID SAP' || c === 'WBS');
+    const hasNama = upperCells.some((c) => c.includes('NAMA PROJECT') || c.includes('NAMA LOP'));
+    if (!hasPid && !hasNama) continue;
+
+    const colMap = PID_HEADER_ALIASES.map(([key, aliases], fallbackIdx) => {
+      let found = -1;
+      for (const alias of aliases) {
+        found = upperCells.findIndex((c) => c === alias);
+        if (found !== -1) break;
+      }
+      if (found === -1) {
+        for (const alias of aliases) {
+          if (alias.length < 4) continue;
+          found = upperCells.findIndex((c) => c.includes(alias));
+          if (found !== -1) break;
+        }
+      }
+      return { key, col: found !== -1 ? found : fallbackIdx };
+    });
+
+    return {
+      dataStartIdx: i + 1,
+      colMap
+    };
+  }
+  return null;
+}
+
+export async function parsePidXlsxFile(fileOrBuffer, options = {}) {
+  try {
+    const isFile = typeof fileOrBuffer?.arrayBuffer === 'function';
+    const fileName = options.fileName || (isFile ? fileOrBuffer.name : 'PID_UPLOAD.xlsx');
+    if (fileName && !fileName.toLowerCase().endsWith('.xlsx')) {
+      return {
+        ok: false,
+        error: 'Format file harus Excel modern (.xlsx). Simpan ulang file .xls lama sebagai .xlsx terlebih dahulu.'
+      };
+    }
+
+    const buffer = isFile ? await fileOrBuffer.arrayBuffer() : fileOrBuffer;
+    const { readEntryText } = await unzipEntries(buffer);
+    const [workbookXml, relsXml, sharedXml] = await Promise.all([
+      readEntryText('xl/workbook.xml'),
+      readEntryText('xl/_rels/workbook.xml.rels'),
+      readEntryText('xl/sharedStrings.xml')
+    ]);
+
+    if (!workbookXml) {
+      return { ok: false, error: 'File .xlsx tidak memiliki metadata workbook (xl/workbook.xml).' };
+    }
+
+    const sheets = parseWorkbookSheets(workbookXml, relsXml);
+    if (!sheets.length) {
+      return { ok: false, error: 'Tidak ditemukan worksheet di dalam file Excel.' };
+    }
+
+    const preferred = String(options.preferredSheetName || '').trim().toLowerCase();
+    const chosenSheet =
+      (preferred && sheets.find((s) => s.name.trim().toLowerCase() === preferred)) ||
+      sheets.find((s) => s.name.toLowerCase().includes('pid')) ||
+      sheets[0];
+
+    const sheetXml = await readEntryText(chosenSheet.path);
+    if (!sheetXml) {
+      return { ok: false, error: `Worksheet "${chosenSheet.name}" tidak dapat dibaca.` };
+    }
+
+    const sharedStrings = parseSharedStrings(sharedXml);
+    const rows = parseWorksheetRows(sheetXml, sharedStrings);
+    const layout = detectPidHeaderLayout(rows);
+    if (!layout) {
+      return {
+        ok: false,
+        error: `Header tabel PID (Project ID, Project ID SAP, Nama Project) tidak terdeteksi di sheet "${chosenSheet.name}".`
+      };
+    }
+
+    const outRows = [];
+    let wbsCount = 0;
+
+    for (let i = layout.dataStartIdx; i < rows.length; i += 1) {
+      const { cells } = rows[i];
+      const tuple = layout.colMap.map(({ key, col }) => {
+        const raw = col >= 0 && col < cells.length ? cells[col] : '';
+        if (key === 'tanggalMulai' || key === 'tanggalSelesai') {
+          return parseExcelDateCell(raw);
+        }
+        return cleanText(raw);
+      });
+
+      const hasContent = tuple.slice(1).some((val) => val !== '');
+      if (!hasContent) continue;
+
+      if (!tuple[0]) {
+        tuple[0] = String(outRows.length + 1);
+      }
+      if (tuple[2] && tuple[2] !== '-') {
+        wbsCount += 1;
+      }
+      outRows.push(tuple);
+    }
+
+    if (!outRows.length) {
+      return { ok: false, error: 'Tidak ada baris data PID valid yang berhasil diekstrak.' };
+    }
+
+    return {
+      ok: true,
+      meta: {
+        sourceFile: fileName,
+        sheetName: chosenSheet.name,
+        extractedAt: new Date().toISOString(),
+        total: outRows.length,
+        wbsCount,
+        headers: [...PID_DEFAULT_HEADERS],
+        isUploadedOverride: true
+      },
+      rows: outRows
+    };
+  } catch (err) {
+    return {
+      ok: false,
+      error: err instanceof Error ? err.message : 'Gagal membaca dan mengekstrak file Excel PID (.xlsx).'
+    };
+  }
+}

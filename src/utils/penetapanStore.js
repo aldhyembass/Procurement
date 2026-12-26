@@ -1,0 +1,432 @@
+const STORAGE_KEY = 'procurement-ospfo-penetapan-v1';
+
+export const PPN_RATE = 0.11;
+export const JAMINAN_THRESHOLD = 200_000_000;
+export const JAMINAN_RATE = 0.05;
+
+export const BRANCH_OPTIONS = [
+  { name: 'Makassar', paket: 'Paket-9', region: 'Sulawesi Selatan' },
+  { name: 'Bone', paket: 'Paket-9', region: 'Sulawesi Selatan' },
+  { name: 'Parepare', paket: 'Paket-9', region: 'Sulawesi Selatan' },
+  { name: 'Kendari', paket: 'Paket-9', region: 'Sulawesi Tenggara' },
+  { name: 'Palu', paket: 'Paket-9', region: 'Sulawesi Tengah' },
+  { name: 'Manado', paket: 'Paket-8', region: 'Sulawesi Utara' },
+  { name: 'Gorontalo', paket: 'Paket-8', region: 'Gorontalo' },
+  { name: 'Denpasar', paket: 'Paket-10', region: 'Bali' },
+  { name: 'Mataram', paket: 'Paket-10', region: 'NTB' },
+  { name: 'Kupang', paket: 'Paket-10', region: 'NTT' },
+  { name: 'Ambon', paket: 'Paket-11', region: 'Maluku' },
+  { name: 'Ternate', paket: 'Paket-11', region: 'Maluku Utara' },
+  { name: 'Jayapura', paket: 'Paket-12', region: 'Papua' },
+  { name: 'Sorong', paket: 'Paket-12', region: 'Papua Barat' }
+];
+
+export const SKEMA_OPTIONS = [
+  'ZP01 - MATERIAL ONLY',
+  'ZP02 - JASA ONLY',
+  'ZP03 - TURNKEY',
+  'ZP04 - MATERIAL SEBAGIAN'
+];
+
+const LEGACY_SKEMA_MAP = {
+  'ZP04 - MAT SEBAGIAN': 'ZP04 - MATERIAL SEBAGIAN',
+  'ZP01 - TURNKEY': 'ZP03 - TURNKEY',
+  'ZP03 - MATERIAL ONLY': 'ZP01 - MATERIAL ONLY'
+};
+
+export function normalizeSkema(value) {
+  const raw = String(value || '').trim();
+  if (!raw) return SKEMA_OPTIONS[0];
+  if (SKEMA_OPTIONS.includes(raw)) return raw;
+  const upper = raw.toUpperCase();
+  if (LEGACY_SKEMA_MAP[upper]) return LEGACY_SKEMA_MAP[upper];
+  const match = SKEMA_OPTIONS.find((opt) => opt.toUpperCase() === upper);
+  return match || SKEMA_OPTIONS[0];
+}
+
+export const PENETAPAN_STATUSES = ['Done', 'Draft Penetapan', 'Cancel'];
+
+const BRANCH_PAKET_MAP = new Map(
+  BRANCH_OPTIONS.map((item) => [item.name.toLowerCase(), item.paket])
+);
+
+let memoryPenetapan = null;
+
+export function getPaketForBranch(branch, availablePakets = []) {
+  const key = String(branch || '').trim().toLowerCase();
+  const mapped = BRANCH_PAKET_MAP.get(key) || 'Paket-9';
+  if (!Array.isArray(availablePakets) || !availablePakets.length) {
+    return mapped;
+  }
+  if (availablePakets.includes(mapped)) return mapped;
+  if (availablePakets.includes('Paket-9')) return 'Paket-9';
+  return availablePakets[0];
+}
+
+export function addDaysIso(startIso, days) {
+  const match = String(startIso || '').trim().match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  const dur = Number(days);
+  if (!match || !Number.isFinite(dur) || dur <= 0) return '';
+  const date = new Date(Number(match[1]), Number(match[2]) - 1, Number(match[3]));
+  if (Number.isNaN(date.getTime())) return '';
+  date.setDate(date.getDate() + Math.round(dur));
+  const yyyy = date.getFullYear();
+  const mm = String(date.getMonth() + 1).padStart(2, '0');
+  const dd = String(date.getDate()).padStart(2, '0');
+  return `${yyyy}-${mm}-${dd}`;
+}
+
+export function formatDateSlash(iso) {
+  const match = String(iso || '').trim().match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (!match) return '';
+  return `${match[3]}/${match[2]}/${match[1]}`;
+}
+
+export function buildPidIndex(pidJson) {
+  const rawRows = Array.isArray(pidJson?.rows) ? pidJson.rows : [];
+  const byWbs = new Map();
+  const rows = [];
+
+  for (const entry of rawRows) {
+    if (!Array.isArray(entry)) continue;
+    let wbs = '';
+    let pid = '-';
+    let nama = '-';
+    if (entry.length >= 4) {
+      pid = String(entry[1] || '-').trim() || '-';
+      wbs = String(entry[2] || '').trim();
+      nama = String(entry[3] || '-').trim() || '-';
+    } else {
+      wbs = String(entry[0] || '').trim();
+      pid = String(entry[1] || '-').trim() || '-';
+      nama = String(entry[2] || '-').trim() || '-';
+    }
+    if (!wbs || wbs === '-') continue;
+    const obj = { wbs, pid, nama, wbsUpper: wbs.toUpperCase(), pidUpper: pid.toUpperCase(), namaUpper: nama.toUpperCase() };
+    rows.push(obj);
+    if (!byWbs.has(obj.wbsUpper)) {
+      byWbs.set(obj.wbsUpper, obj);
+    }
+  }
+
+  return {
+    meta: pidJson?.meta || { sourceFile: 'PID_SULBAGSEL.xlsx', total: rows.length },
+    rows,
+    byWbs
+  };
+}
+
+export function lookupPidByWbs(pidIndex, wbs) {
+  if (!pidIndex || !pidIndex.byWbs) return null;
+  const key = String(wbs || '').trim().toUpperCase();
+  if (!key) return null;
+  return pidIndex.byWbs.get(key) || null;
+}
+
+export function searchPidEntries(pidIndex, query, limit = 15) {
+  if (!pidIndex || !Array.isArray(pidIndex.rows)) return [];
+  const q = String(query || '').trim().toUpperCase();
+  if (!q) return pidIndex.rows.slice(0, limit);
+
+  const prefixHits = [];
+  const otherHits = [];
+  for (const row of pidIndex.rows) {
+    if (row.wbsUpper.startsWith(q)) {
+      prefixHits.push(row);
+      if (prefixHits.length >= limit) break;
+    } else if (
+      row.wbsUpper.includes(q) ||
+      row.pidUpper.includes(q) ||
+      row.namaUpper.includes(q)
+    ) {
+      if (otherHits.length < limit) {
+        otherHits.push(row);
+      }
+    }
+  }
+  return prefixHits.concat(otherHits).slice(0, limit);
+}
+
+export function buildKhsDesignatorIndex(sheet) {
+  const map = new Map();
+  const items = Array.isArray(sheet?.items) ? sheet.items : [];
+  for (const item of items) {
+    const key = String(item.designator || '').trim().toUpperCase();
+    if (key && !map.has(key)) {
+      map.set(key, item);
+    }
+  }
+  return map;
+}
+
+export function searchKhsDesignators(sheet, query, limit = 15) {
+  const items = Array.isArray(sheet?.items) ? sheet.items : [];
+  const q = String(query || '').trim().toUpperCase();
+  if (!q) return items.slice(0, limit);
+
+  const prefixHits = [];
+  const otherHits = [];
+  for (const item of items) {
+    const des = String(item.designator || '').toUpperCase();
+    const uraian = String(item.uraian || '').toUpperCase();
+    if (des.startsWith(q)) {
+      prefixHits.push(item);
+      if (prefixHits.length >= limit) break;
+    } else if (des.includes(q) || uraian.includes(q)) {
+      if (otherHits.length < limit) {
+        otherHits.push(item);
+      }
+    }
+  }
+  return prefixHits.concat(otherHits).slice(0, limit);
+}
+
+export function findKhsSheet(khsData, sheetId) {
+  const sheets = Array.isArray(khsData?.sheets) ? khsData.sheets : [];
+  if (!sheets.length) return null;
+  return sheets.find((s) => s.id === sheetId) || sheets[0];
+}
+
+export function calculateBoqRow(row, khsIndex, paket) {
+  const desKey = String(row?.designator || '').trim().toUpperCase();
+  const khsItem = desKey && khsIndex ? khsIndex.get(desKey) || null : null;
+  const pricePair = khsItem?.prices?.[paket] || { material: null, jasa: null };
+  const rawMaterial = pricePair.material ?? null;
+  const rawJasa = pricePair.jasa ?? null;
+  const useMaterial = Boolean(row?.useMaterial);
+  const effectiveMaterial = useMaterial && rawMaterial !== null ? rawMaterial : null;
+  const effectiveJasa = rawJasa;
+  const qtyNum = Number(row?.qty);
+  const safeQty = Number.isFinite(qtyNum) && qtyNum > 0 ? qtyNum : 0;
+  const unitTotal = (effectiveMaterial ?? 0) + (effectiveJasa ?? 0);
+  const total = Math.round(unitTotal * safeQty);
+
+  return {
+    matched: Boolean(khsItem),
+    designator: khsItem?.designator || String(row?.designator || '').trim(),
+    uraian: khsItem?.uraian || '-',
+    satuan: khsItem?.satuan || '-',
+    rawMaterial,
+    effectiveMaterial,
+    effectiveJasa,
+    qty: safeQty,
+    total
+  };
+}
+
+export function calculatePenetapanTotals(lokasiList, khsIndex, paket) {
+  const list = Array.isArray(lokasiList) ? lokasiList : [];
+  const lops = [];
+  let total = 0;
+
+  for (const lok of list) {
+    const wbs = String(lok?.wbs || '').trim();
+    if (!wbs) continue;
+    const rawItems = Array.isArray(lok.boq) ? lok.boq : [];
+    const computedRows = rawItems.map((row) => calculateBoqRow(row, khsIndex, paket));
+    const subtotal = computedRows.reduce((acc, r) => acc + r.total, 0);
+    total += subtotal;
+    lops.push({
+      uid: lok.uid,
+      wbs,
+      pid: String(lok.pid || '-').trim() || '-',
+      namaLop: String(lok.namaLop || '-').trim() || '-',
+      rows: computedRows,
+      subtotal
+    });
+  }
+
+  const ppn = Math.round(total * PPN_RATE);
+  const grandTotal = total + ppn;
+  const requiresJaminan = total > JAMINAN_THRESHOLD;
+  const nilaiJaminan = requiresJaminan ? Math.round(grandTotal * JAMINAN_RATE) : 0;
+
+  return {
+    lops,
+    total,
+    ppn,
+    grandTotal,
+    nilaiJaminan,
+    requiresJaminan
+  };
+}
+
+export function recomputeRecordSummary(record, khsData) {
+  const sheet = findKhsSheet(khsData, record.khsId);
+  const paket = getPaketForBranch(record.branch, sheet?.pakets || []);
+  const khsIndex = buildKhsDesignatorIndex(sheet);
+  const calc = calculatePenetapanTotals(record.lokasi, khsIndex, paket);
+  const tanggalAkhir = addDaysIso(record.tanggalMulai, record.jangkaWaktu);
+  return {
+    ...record,
+    skema: normalizeSkema(record.skema),
+    paket,
+    tanggalAkhir,
+    nilaiTotal: calc.total,
+    ppn: calc.ppn,
+    grandTotal: calc.grandTotal,
+    nilaiJaminan: calc.nilaiJaminan
+  };
+}
+
+export function createDefaultPenetapanSeed() {
+  return [
+    {
+      id: '0001',
+      mitra: 'PT. FAJAR MITRA PERSADA',
+      khsId: 'KHS MEI26',
+      branch: 'Kendari',
+      paket: 'Paket-9',
+      skema: 'ZP04 - MATERIAL SEBAGIAN',
+      namaPekerjaan:
+        'PENGADAAN DAN PEMASANGAN PEKERJAAN OSP FO JPP MD 2 LOP ATHIRA 2 & DIAMOND ALFA 2 WITEL SULTRA',
+      nomorSurat: '9322/LG/TA.0207/11-2025',
+      tanggalMulai: '2025-11-22',
+      jangkaWaktu: 60,
+      tanggalAkhir: '2026-01-21',
+      status: 'Done',
+      createdAt: '2025-11-22T08:00:00Z',
+      updatedAt: '2025-11-22T08:00:00Z',
+      cancelledAt: null,
+      lokasi: [
+        {
+          uid: 'lok-seed-1',
+          wbs: '26KT10R755-0038',
+          pid: 'EKM-180/2026',
+          namaLop: 'R5KDI MYREP FWA EMR-15499 TO EMR-33817',
+          boq: [
+            { uid: 'boq-seed-1a', designator: 'AC-OF-SM-12D', qty: 500, useMaterial: true },
+            { uid: 'boq-seed-1b', designator: 'BC-TR-0.4', qty: 15, useMaterial: false }
+          ]
+        },
+        {
+          uid: 'lok-seed-2',
+          wbs: '26KT07R755-0051',
+          pid: 'TIF-19904/2026',
+          namaLop: 'R5KDI NODE-B 2026 KKA017',
+          boq: [
+            { uid: 'boq-seed-2a', designator: 'AC-OF-SM-12D', qty: 250, useMaterial: true },
+            { uid: 'boq-seed-2b', designator: 'ODC-C-144', qty: 2, useMaterial: false }
+          ]
+        }
+      ]
+    },
+    {
+      id: '0002',
+      mitra: 'PT. TRIPOLA PANATA',
+      khsId: 'KHS MEI26',
+      branch: 'Makassar',
+      paket: 'Paket-9',
+      skema: 'ZP04 - MATERIAL SEBAGIAN',
+      namaPekerjaan:
+        'PENGADAAN DAN PEMASANGAN PEKERJAAN OSP FO JPP MD 7 LOP NOVEMBER 2025 BRANCH MAKASSAR',
+      nomorSurat: '9341/LG/TA.0207/11-2025',
+      tanggalMulai: '2025-11-24',
+      jangkaWaktu: 45,
+      tanggalAkhir: '2026-01-08',
+      status: 'Draft Penetapan',
+      createdAt: '2025-11-24T09:30:00Z',
+      updatedAt: '2025-11-24T09:30:00Z',
+      cancelledAt: null,
+      lokasi: [
+        {
+          uid: 'lok-seed-3',
+          wbs: '26KT03R701-0067',
+          pid: 'TIF-19013/2026',
+          namaLop: 'MKS WTP 13324284 Perumahan Yushyka land',
+          boq: [
+            { uid: 'boq-seed-3a', designator: 'AC-OF-SM-12D', qty: 300, useMaterial: true }
+          ]
+        }
+      ]
+    }
+  ];
+}
+
+export function loadPenetapanList(khsData = null) {
+  if (memoryPenetapan !== null) {
+    return memoryPenetapan.map((item) => {
+      const normalizedItem = { ...item, skema: normalizeSkema(item.skema) };
+      return khsData ? recomputeRecordSummary(normalizedItem, khsData) : normalizedItem;
+    });
+  }
+
+  let parsed = null;
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY);
+    if (raw) {
+      const candidate = JSON.parse(raw);
+      if (Array.isArray(candidate)) {
+        parsed = candidate;
+      }
+    }
+  } catch {
+    // Fall back to seed records when localStorage is unavailable.
+  }
+
+  const list = parsed || createDefaultPenetapanSeed();
+  let migrated = false;
+  const normalized = list.map((item) => {
+    const canonicalSkema = normalizeSkema(item.skema);
+    if (item.skema !== canonicalSkema) {
+      migrated = true;
+    }
+    const normalizedItem = { ...item, skema: canonicalSkema };
+    return khsData ? recomputeRecordSummary(normalizedItem, khsData) : normalizedItem;
+  });
+  memoryPenetapan = normalized;
+  if (!parsed || migrated) {
+    savePenetapanList(normalized);
+  }
+  return normalized.map((item) => ({ ...item }));
+}
+
+export function savePenetapanList(list) {
+  memoryPenetapan = Array.isArray(list) ? list.map((item) => ({ ...item })) : [];
+  try {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(memoryPenetapan));
+    return { persisted: true };
+  } catch {
+    return { persisted: false };
+  }
+}
+
+export function nextPenetapanId(list) {
+  const maxNum = (Array.isArray(list) ? list : []).reduce((max, item) => {
+    const n = Number.parseInt(String(item?.id || '').replace(/\D/g, ''), 10);
+    return Number.isFinite(n) && n > max ? n : max;
+  }, 0);
+  return String(maxNum + 1).padStart(4, '0');
+}
+
+export function upsertPenetapan(list, record) {
+  const current = Array.isArray(list) ? [...list] : [];
+  const nextRecord = { ...record, skema: normalizeSkema(record.skema) };
+  const idx = current.findIndex((item) => String(item.id) === String(nextRecord.id));
+  if (idx !== -1) {
+    current[idx] = nextRecord;
+  } else {
+    current.push(nextRecord);
+  }
+  current.sort((a, b) => String(a.id).localeCompare(String(b.id), undefined, { numeric: true }));
+  const { persisted } = savePenetapanList(current);
+  return { list: current, persisted };
+}
+
+export function cancelPenetapanById(list, id) {
+  const current = Array.isArray(list) ? [...list] : [];
+  const idx = current.findIndex((item) => String(item.id) === String(id));
+  if (idx === -1) {
+    return { list: current, record: null, persisted: true };
+  }
+  const now = new Date().toISOString();
+  const updated = {
+    ...current[idx],
+    status: 'Cancel',
+    cancelledAt: now,
+    updatedAt: now
+  };
+  current[idx] = updated;
+  const { persisted } = savePenetapanList(current);
+  return { list: current, record: updated, persisted };
+}
