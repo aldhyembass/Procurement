@@ -124,23 +124,24 @@ function getActionMenuEl() {
 }
 
 function getActionsForStatus(status) {
+  let base;
   if (status === 'Create Kesanggupan') {
-    return [{ key: 'create', label: 'Create', icon: 'plus' }];
-  }
-  if (status === 'Done') {
-    return [
+    base = [{ key: 'create', label: 'Create', icon: 'plus' }];
+  } else if (status === 'Done') {
+    base = [
       { key: 'edit', label: 'Edit', icon: 'edit' },
       { key: 'view', label: 'View', icon: 'eye' },
       { key: 'generate', label: 'Generate', icon: 'filePdf' }
     ];
-  }
-  if (status === 'Draft Kesanggupan') {
-    return [
+  } else if (status === 'Draft Kesanggupan') {
+    base = [
       { key: 'edit', label: 'Edit', icon: 'edit' },
       { key: 'view', label: 'View', icon: 'eye' }
     ];
+  } else {
+    base = [{ key: 'view', label: 'View', icon: 'eye' }];
   }
-  return [{ key: 'view', label: 'View', icon: 'eye' }];
+  return [...base, { key: 'delete', label: 'Delete', icon: 'trash', danger: true }];
 }
 
 function openKesanggupanActionMenu(trigger, item, callbacks) {
@@ -155,7 +156,7 @@ function openKesanggupanActionMenu(trigger, item, callbacks) {
   menu.innerHTML = actions
     .map(
       (act) => `
-        <button type="button" role="menuitem" class="pen-action-menu-item" data-ksg-act="${escapeHtml(act.key)}">
+        <button type="button" role="menuitem" class="pen-action-menu-item${act.danger ? ' is-danger' : ''}" data-ksg-act="${escapeHtml(act.key)}">
           ${iconSpan(act.icon)}
           <span>${escapeHtml(act.label)}</span>
         </button>
@@ -198,6 +199,14 @@ function openKesanggupanActionMenu(trigger, item, callbacks) {
         callbacks.openViewKesanggupan?.(item.penetapanId);
       } else if (actKey === 'generate') {
         callbacks.openGenerateKesanggupanPdf?.(item.penetapanId);
+      } else if (actKey === 'delete') {
+        callbacks.onRequestDeleteOspFoJob?.({
+          sourceStage: 'kesanggupan',
+          penetapanId: item.penetapanId,
+          displayId: item.id,
+          namaPekerjaan: item.namaPekerjaan,
+          mitra: item.mitra
+        });
       }
     });
   });

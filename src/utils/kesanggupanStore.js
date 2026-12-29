@@ -4,12 +4,19 @@ import {
   calculatePenetapanTotals,
   findKhsSheet,
   formatDateSlash,
-  getPaketForBranch,
+  resolveRecordPaket,
   JAMINAN_RATE,
   JAMINAN_THRESHOLD,
   PPN_RATE
 } from './penetapanStore.js';
-import { compareOspFoIds, formatOspFoId, normalizePenetapanId } from './ospFoIds.js';
+import {
+  compareOspFoIds,
+  compareOspFoWorkflowRows,
+  formatOspFoId,
+  isStageRowSuppressed,
+  normalizePenetapanId
+} from './ospFoIds.js';
+import { formatLopDisplayName } from './ospFoValidation.js';
 
 const STORAGE_KEY = 'procurement-ospfo-kesanggupan-v1';
 
@@ -20,7 +27,8 @@ export const KESANGGUPAN_STATUSES = [
   'Cancel'
 ];
 
-export const KESANGGUPAN_MAX_OFFSET_DAYS = 3;
+export const KESANGGUPAN_WINDOW_DAYS = 3;
+export const KESANGGUPAN_MAX_OFFSET_DAYS = KESANGGUPAN_WINDOW_DAYS - 1;
 
 let memoryKesanggupan = null;
 
@@ -62,7 +70,7 @@ export function validateKesanggupanDate(tanggalKesanggupanIso, tanggalPenetapanI
       valid: false,
       minDate,
       maxDate,
-      message: `Tanggal kesanggupan maksimal ${KESANGGUPAN_MAX_OFFSET_DAYS} hari setelah tanggal penetapan (${formatDateSlash(maxDate)}).`
+      message: `Tanggal kesanggupan maksimal ${KESANGGUPAN_WINDOW_DAYS} hari sejak tanggal penetapan (${formatDateSlash(maxDate)}).`
     };
   }
 
@@ -185,7 +193,7 @@ export function computeLopSummaries(penetapan, khsData) {
   }
 
   const sheet = findKhsSheet(khsData, penetapan.khsId);
-  const paket = getPaketForBranch(penetapan.branch, sheet?.pakets || []);
+  const paket = resolveRecordPaket(penetapan, sheet);
   const khsIndex = buildKhsDesignatorIndex(sheet);
   const calc = calculatePenetapanTotals(penetapan.lokasi || [], khsIndex, paket);
 
@@ -204,7 +212,8 @@ export function computeLopSummaries(penetapan, khsData) {
       no: idx + 1,
       wbs: lop.wbs,
       pid: lop.pid,
-      namaLop: lop.namaLop,
+      siteId: lop.siteId || '',
+      namaLop: formatLopDisplayName(lop.namaLop, lop.siteId),
       material,
       jasa,
       total: lop.subtotal,
@@ -295,6 +304,7 @@ export function buildKesanggupanRows(penetapanList, kesanggupanList) {
   for (const pen of penList) {
     if (pen.status !== 'Done') continue;
     const id = normalizePenetapanId(pen.id);
+    if (!ksgMap.has(id) && isStageRowSuppressed('kesanggupan', id)) continue;
     seenIds.add(id);
     rows.push(mergePenetapanIntoRow(pen, ksgMap.get(id) || null));
   }
@@ -311,6 +321,6 @@ export function buildKesanggupanRows(penetapanList, kesanggupanList) {
     }
   }
 
-  rows.sort((a, b) => compareOspFoIds(a.id, b.id));
+  rows.sort(compareOspFoWorkflowRows);
   return rows;
 }

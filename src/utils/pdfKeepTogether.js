@@ -266,3 +266,21 @@ export function renderTableWithSignature(doc, config) {
   drawSignature(doc, (doc.lastAutoTable?.finalY ?? continuationStartY) + compactSigGap, { compact: true });
   return { mode: 'split', splitIdx, compactTail: true };
 }
+
+export function stampManualPageNumbers(
+  doc,
+  { marginRight = 12, bottomOffset = 6.5, fontSize = 8 } = {}
+) {
+  const totalPages = doc.getNumberOfPages();
+  for (let p = 1; p <= totalPages; p += 1) {
+    doc.setPage(p);
+    const pageW = doc.internal.pageSize.getWidth();
+    const pageH = doc.internal.pageSize.getHeight();
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(fontSize);
+    doc.setTextColor(60, 60, 60);
+    doc.text(`Page ${p} of ${totalPages}`, pageW - marginRight, pageH - bottomOffset, {
+      align: 'right'
+    });
+  }
+}

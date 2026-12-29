@@ -18,18 +18,27 @@ import {
   buildKhsDesignatorIndex,
   calculateBoqRow,
   findKhsSheet,
-  getPaketForBranch,
+  resolveRecordPaket,
   JAMINAN_THRESHOLD,
   PPN_RATE
 } from './penetapanStore.js';
 import { filterApplicableAmendments } from './penetapanPdf.js';
 import { computeLopSummaries } from './kesanggupanStore.js';
 import { formatOspFoId } from './ospFoIds.js';
+import { formatLopDisplayName } from './ospFoValidation.js';
 import {
-  measureAutoTable,
+  UNIFORM_TABLE_LINE_COLOR,
+  UNIFORM_TABLE_LINE_WIDTH,
+  drawJustifiedSectionBox,
+  measureJustifiedSectionBox
+} from './pdfJustify.js';
+import {
   measureParagraphsHeight,
-  renderTableWithSignature
+  renderTableWithSignature,
+  stampManualPageNumbers
 } from './pdfKeepTogether.js';
+
+const MATERAI_SIG_GAP = 36;
 
 function slugify(str) {
   return String(str || '')
@@ -110,7 +119,7 @@ function writeLabeledListItem(doc, label, text, x, hangX, y, maxW, lineH, bottom
 
 function buildContext({ pesanan, kesanggupan, penetapan, mitra, khsData, nakerData }) {
   const sheet = findKhsSheet(khsData, penetapan?.khsId);
-  const paket = getPaketForBranch(penetapan?.branch, sheet?.pakets || []);
+  const paket = resolveRecordPaket(penetapan, sheet);
   const khsIndex = buildKhsDesignatorIndex(sheet);
   const summary = computeLopSummaries(penetapan, khsData);
   const total = summary.total;
@@ -198,7 +207,8 @@ function buildContext({ pesanan, kesanggupan, penetapan, mitra, khsData, nakerDa
       lopIdx,
       wbs: lok.wbs,
       pid: lok.pid || '-',
-      namaLop: lok.namaLop || '-',
+      namaLop: formatLopDisplayName(lok.namaLop, lok.siteId),
+      siteId: String(lok.siteId || '').trim(),
       material: matLoc,
       jasa: jasaLoc,
       total: matLoc + jasaLoc,
@@ -278,7 +288,7 @@ function drawDualSignatures(doc, y, leftLabel, leftName, leftRole, rightLabel, r
   rightRoleLines.forEach((line, i) => doc.text(line, rightX, sigY + 4.3 + i * 3.8, { align: 'center' }));
 }
 
-function buildPesananManualPdf(ctx) {
+function buildPesananManualPdf(ctx, options = {}) {
   const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
   const pageW = doc.internal.pageSize.getWidth();
   const left = 14;
@@ -506,6 +516,9 @@ function buildPesananManualPdf(ctx) {
     newPortrait
   );
 
+  if (y + 36 > bottomLimit) {
+    y = newPortrait();
+  }
   autoTable(doc, {
     startY: y + 1,
     margin: { left, right: left },
@@ -518,19 +531,23 @@ function buildPesananManualPdf(ctx) {
       ['PPn', `${formatDotNumber(ctx.ppn)},00`],
       ['Grand Total', `${formatDotNumber(ctx.grandTotal)},00`]
     ],
+    tableLineColor: UNIFORM_TABLE_LINE_COLOR,
+    tableLineWidth: UNIFORM_TABLE_LINE_WIDTH,
     styles: {
       font: 'helvetica',
       fontSize: 8.4,
       cellPadding: { top: 1.5, right: 3, bottom: 1.5, left: 3 },
       textColor: [15, 15, 15],
-      lineColor: [30, 30, 30],
-      lineWidth: 0.25
+      lineColor: UNIFORM_TABLE_LINE_COLOR,
+      lineWidth: UNIFORM_TABLE_LINE_WIDTH
     },
     headStyles: {
       fillColor: [232, 232, 232],
       textColor: [15, 15, 15],
       fontStyle: 'bold',
-      halign: 'center'
+      halign: 'center',
+      lineColor: UNIFORM_TABLE_LINE_COLOR,
+      lineWidth: UNIFORM_TABLE_LINE_WIDTH
     },
     columnStyles: {
       0: { halign: 'center', cellWidth: maxW * 0.52 },
@@ -609,7 +626,7 @@ function buildPesananManualPdf(ctx) {
     'Surat Pesanan ini dibuat dalam rangkap 2 (dua) ASLI masing-masing sama bunyinya di atas kertas bermaterai cukup serta mempunyai kekuatan hukum yang sama setelah ditandatanganinya oleh kedua belah pihak dan merupakan bagian yang tidak terpisahkan dari Perjanjian Kerja Sama Kontrak Harga Satuan (KHS) Pekerjaan Pengadaan dan/atau Pemasangan Outside Plant Fiber Optik (OSP-FO).',
     'Demikian Surat Pesanan ini dibuat dengan itikad baik dan telah disepakati oleh Para Pihak.'
   ];
-  const manualClosingH = measureParagraphsHeight(doc, manualClosingParas, maxW, 4.2, 1.2) + 8 + 36;
+  const manualClosingH = measureParagraphsHeight(doc, manualClosingParas, maxW, 4.2, 1.2) + 8 + 48;
   if (y + manualClosingH > bottomLimit) {
     y = newPortrait();
   } else {
@@ -631,7 +648,8 @@ function buildPesananManualPdf(ctx) {
     ctx.mitraPimpinanUpper,
     ctx.mitraJabatanUpper,
     left + 38,
-    pageW - left - 42
+    pageW - left - 42,
+    MATERAI_SIG_GAP
   );
 
   // Group consolidated items by KHS category so red category bands match PESANAN_-_MANUAL.pdf.
@@ -642,102 +660,112 @@ function buildPesananManualPdf(ctx) {
     groupedCats.get(cat).push(it);
   }
 
-  // Portrait matrix BOQ attachments chunked 3 LOPs per page.
+  // Matrix BOQ attachments: portrait (3 LOPs/page) or landscape (5 LOPs/page).
+  const usePortraitMatrix = String(options.boqOrientation || 'portrait').toLowerCase() !== 'landscape';
+  const matrixOrientation = usePortraitMatrix ? 'portrait' : 'landscape';
+  const maxLopsPerSheet = usePortraitMatrix ? 3 : 5;
   const chunks = [];
-  for (let i = 0; i < ctx.activeLokasis.length; i += 3) {
-    chunks.push(ctx.activeLokasis.slice(i, i + 3));
+  for (let i = 0; i < ctx.activeLokasis.length; i += maxLopsPerSheet) {
+    chunks.push(ctx.activeLokasis.slice(i, i + maxLopsPerSheet));
   }
   if (!chunks.length) chunks.push([]);
 
   const yellow = [255, 255, 0];
   const blue = [155, 194, 230];
-  const red = [192, 0, 0];
   const white = [255, 255, 255];
 
   chunks.forEach((chunk, chunkIdx) => {
-    doc.addPage('a4', 'portrait');
+    doc.addPage('a4', matrixOrientation);
+    const mPageW = doc.internal.pageSize.getWidth();
+    const mLeft = 12;
+    const mMaxW = mPageW - mLeft * 2;
+    const mBottomLimit = usePortraitMatrix ? 283 : 196;
     const isLast = chunkIdx === chunks.length - 1;
     let ly = 14;
     doc.setTextColor(15, 15, 15);
     doc.setFont('helvetica', 'bold');
     doc.setFontSize(8.0);
-    doc.text('LAMPIRAN SURAT PESANAN', left, ly);
+    doc.text('LAMPIRAN SURAT PESANAN', mLeft, ly);
     ly += 3.9;
-    const projLines = doc.splitTextToSize(String(ctx.namaPekerjaan || '-'), maxW - 30);
-    doc.text('PROJECT', left, ly);
-    doc.text(':', left + 26, ly);
+    const projLines = doc.splitTextToSize(String(ctx.namaPekerjaan || '-'), mMaxW - 30);
+    doc.text('PROJECT', mLeft, ly);
+    doc.text(':', mLeft + 26, ly);
     projLines.forEach((pl) => {
-      doc.text(pl, left + 29, ly);
+      doc.text(pl, mLeft + 29, ly);
       ly += 3.5;
     });
-    doc.text('MITRA', left, ly);
-    doc.text(':', left + 26, ly);
-    doc.text(ctx.mitraNamaUpper, left + 29, ly);
+    doc.text('MITRA', mLeft, ly);
+    doc.text(':', mLeft + 26, ly);
+    doc.text(ctx.mitraNamaUpper, mLeft + 29, ly);
     ly += 3.5;
-    doc.text('NO. S PESANAN', left, ly);
-    doc.text(':', left + 26, ly);
-    doc.text(`${ctx.nomorPesanan}  ${ctx.tanggalPesananId}`, left + 29, ly);
+    doc.text('NO. S PESANAN', mLeft, ly);
+    doc.text(':', mLeft + 26, ly);
+    doc.text(`${ctx.nomorPesanan}  ${ctx.tanggalPesananId}`, mLeft + 29, ly);
     ly += 3.4;
 
+    const hLine = {
+      lineColor: UNIFORM_TABLE_LINE_COLOR,
+      lineWidth: UNIFORM_TABLE_LINE_WIDTH
+    };
     const headRows = [
-      // Floating LOP index row sitting above the bordered header table.
+      // Floating LOP index row sitting transparently above the bordered header table.
       [
         {
           content: '',
           colSpan: 6,
-          styles: { fillColor: white, lineWidth: 0, cellPadding: { top: 0, bottom: 0.6, left: 0, right: 0 } }
+          styles: { fillColor: false, lineWidth: 0, cellPadding: { top: 0, bottom: 0.6, left: 0, right: 0 } }
         },
         ...chunk.map((_, i) => ({
-          content: String(chunkIdx * 3 + i + 1),
+          content: String(chunkIdx * maxLopsPerSheet + i + 1),
           styles: {
-            fillColor: white,
+            fillColor: false,
             textColor: [15, 15, 15],
             fontStyle: 'bold',
-            fontSize: 6.2,
+            fontSize: usePortraitMatrix ? 6.2 : 6.6,
             halign: 'center',
             valign: 'bottom',
             lineWidth: 0,
             cellPadding: { top: 0, bottom: 0.6, left: 0.5, right: 0.5 }
           }
         })),
-        ...(isLast ? [{ content: '', styles: { fillColor: white, lineWidth: 0, cellPadding: 0 } }] : [])
+        ...(isLast ? [{ content: '', styles: { fillColor: false, lineWidth: 0, cellPadding: 0 } }] : [])
       ],
       // Bordered row 1: left headers spanning 5 rows + blue row 1 (Nama LOP).
       [
-        { content: 'NO', rowSpan: 5, styles: { fillColor: yellow, lineWidth: 0.2 } },
-        { content: 'DESIGNATOR', rowSpan: 5, styles: { fillColor: yellow, lineWidth: 0.2 } },
-        { content: 'URAIAN PEKERJAAN', rowSpan: 5, styles: { fillColor: yellow, lineWidth: 0.2 } },
-        { content: 'SATUAN', rowSpan: 5, styles: { fillColor: yellow, lineWidth: 0.2 } },
-        { content: 'Harga Satuan', colSpan: 2, styles: { fillColor: yellow, lineWidth: 0.2 } },
+        { content: 'NO', rowSpan: 5, styles: { fillColor: yellow, ...hLine } },
+        { content: 'DESIGNATOR', rowSpan: 5, styles: { fillColor: yellow, ...hLine } },
+        { content: 'URAIAN PEKERJAAN', rowSpan: 5, styles: { fillColor: yellow, ...hLine } },
+        { content: 'SATUAN', rowSpan: 5, styles: { fillColor: yellow, ...hLine } },
+        { content: 'Harga Satuan', colSpan: 2, styles: { fillColor: yellow, ...hLine } },
         ...chunk.map((l) => ({
           content: String(l.namaLop || '-'),
-          styles: { fillColor: blue, textColor: [15, 15, 15], fontStyle: 'bold', fontSize: 5.3, halign: 'center', valign: 'middle', lineWidth: 0.2 }
+          styles: { fillColor: blue, textColor: [15, 15, 15], fontStyle: 'bold', fontSize: 5.3, halign: 'center', valign: 'middle', ...hLine }
         })),
-        ...(isLast ? [{ content: 'JUMLAH', rowSpan: 5, styles: { fillColor: yellow, lineWidth: 0.2 } }] : [])
+        ...(isLast ? [{ content: 'JUMLAH', rowSpan: 5, styles: { fillColor: yellow, ...hLine } }] : [])
       ],
       // Bordered row 2: Paket label spanning 3 rows + blue row 2 (Branch/STO unit).
       [
-        { content: ctx.paket.replace('-', ' '), colSpan: 2, rowSpan: 3, styles: { fillColor: yellow, lineWidth: 0.2 } },
+        { content: ctx.paket.replace('-', ' '), colSpan: 2, rowSpan: 3, styles: { fillColor: yellow, ...hLine } },
         ...chunk.map(() => ({
           content: ctx.branch.toUpperCase(),
-          styles: { fillColor: blue, textColor: [15, 15, 15], fontStyle: 'bold', fontSize: 5.3, halign: 'center', valign: 'middle', lineWidth: 0.2 }
+          styles: { fillColor: blue, textColor: [15, 15, 15], fontStyle: 'bold', fontSize: 5.3, halign: 'center', valign: 'middle', ...hLine }
         }))
       ],
       // Bordered row 3: blue row 3 (PID).
       chunk.map((l) => ({
         content: String(l.pid && l.pid !== '-' ? l.pid : l.namaLop || '-'),
-        styles: { fillColor: blue, textColor: [15, 15, 15], fontStyle: 'bold', fontSize: 5.2, halign: 'center', valign: 'middle', lineWidth: 0.2 }
+        styles: { fillColor: blue, textColor: [15, 15, 15], fontStyle: 'bold', fontSize: 5.2, halign: 'center', valign: 'middle', ...hLine }
       })),
       // Bordered row 4: blue row 4 (WBS).
       chunk.map((l) => ({
         content: String(l.wbs || '-'),
-        styles: { fillColor: blue, textColor: [15, 15, 15], fontStyle: 'bold', fontSize: 5.2, halign: 'center', valign: 'middle', lineWidth: 0.2 }
+        styles: { fillColor: blue, textColor: [15, 15, 15], fontStyle: 'bold', fontSize: 5.2, halign: 'center', valign: 'middle', ...hLine }
       })),
       // Bordered row 5: Material | Jasa + yellow SP aligned under each LOP.
       [
-        { content: 'Material', styles: { fillColor: yellow, lineWidth: 0.2 } },
-        { content: 'Jasa', styles: { fillColor: yellow, lineWidth: 0.2 } },
-        ...chunk.map(() => ({ content: 'SP', styles: { fillColor: yellow, lineWidth: 0.2 } }))
+        { content: 'Material', styles: { fillColor: yellow, ...hLine } },
+        { content: 'Jasa', styles: { fillColor: yellow, ...hLine } },
+        ...chunk.map(() => ({ content: 'SP', styles: { fillColor: yellow, ...hLine } }))
       ]
     ];
 
@@ -745,20 +773,7 @@ function buildPesananManualPdf(ctx) {
     const contentRows = [];
     let catIdx = 0;
     let seq = 1;
-    for (const [catName, items] of groupedCats.entries()) {
-      const catLetter = String.fromCharCode(65 + (catIdx % 26));
-      catIdx += 1;
-      contentRows.push([
-        {
-          content: catLetter,
-          styles: { fillColor: red, textColor: [255, 255, 255], fontStyle: 'bold', halign: 'center' }
-        },
-        {
-          content: catName,
-          colSpan: colSpanAll - 1,
-          styles: { fillColor: red, textColor: [255, 255, 255], fontStyle: 'bold', halign: 'left' }
-        }
-      ]);
+    for (const [, items] of groupedCats.entries()) {
       for (const it of items) {
         const row = [
           { content: String(seq), styles: { halign: 'center' } },
@@ -821,35 +836,45 @@ function buildPesananManualPdf(ctx) {
       )
     ];
 
-    const fixedNoUraian = 7 + 22 + 12 + 15 + 15 + (isLast ? 17 : 0);
-    const minUraian = 36;
-    let perLopW = chunk.length <= 1 ? 26 : chunk.length === 2 ? 20 : 16.5;
-    if (chunk.length > 0 && fixedNoUraian + minUraian + perLopW * chunk.length > maxW) {
-      perLopW = Number(((maxW - fixedNoUraian - minUraian) / chunk.length).toFixed(2));
+    const noW = usePortraitMatrix ? 7 : 8;
+    const desW = usePortraitMatrix ? 22 : 28;
+    const satW = usePortraitMatrix ? 12 : 13;
+    const matW = usePortraitMatrix ? 15 : 17;
+    const jasaW = usePortraitMatrix ? 15 : 17;
+    const jmlW = isLast ? (usePortraitMatrix ? 17 : 20) : 0;
+    const fixedNoUraian = noW + desW + satW + matW + jasaW + jmlW;
+    const minUraian = usePortraitMatrix ? 36 : 50;
+    let perLopW = usePortraitMatrix
+      ? (chunk.length <= 1 ? 26 : chunk.length === 2 ? 20 : 16.5)
+      : (chunk.length <= 2 ? 26 : chunk.length === 3 ? 23 : chunk.length === 4 ? 21 : 19);
+    if (chunk.length > 0 && fixedNoUraian + minUraian + perLopW * chunk.length > mMaxW) {
+      perLopW = Number(((mMaxW - fixedNoUraian - minUraian) / chunk.length).toFixed(2));
     }
+    const uraianW = Number((mMaxW - fixedNoUraian - perLopW * chunk.length).toFixed(2));
     const colStyles = {
-      0: { cellWidth: 7, halign: 'center' },
-      1: { cellWidth: 22 },
-      2: { cellWidth: 'auto', minCellWidth: minUraian },
-      3: { cellWidth: 12, halign: 'center' },
-      4: { cellWidth: 15, halign: 'right' },
-      5: { cellWidth: 15, halign: 'right' }
+      0: { cellWidth: noW, halign: 'center' },
+      1: { cellWidth: desW },
+      2: { cellWidth: uraianW },
+      3: { cellWidth: satW, halign: 'center' },
+      4: { cellWidth: matW, halign: 'right' },
+      5: { cellWidth: jasaW, halign: 'right' }
     };
     chunk.forEach((_, i) => {
       colStyles[6 + i] = { cellWidth: perLopW, halign: 'right' };
     });
-    if (isLast) colStyles[6 + chunk.length] = { cellWidth: 17, halign: 'right' };
+    if (isLast) colStyles[6 + chunk.length] = { cellWidth: jmlW, halign: 'right' };
 
     const matrixTableOpts = {
-      margin: { top: 12, bottom: 12, left, right: left },
+      margin: { top: 12, bottom: 14, left: mLeft, right: mLeft },
       theme: 'grid',
+      tableLineWidth: 0,
       styles: {
         font: 'helvetica',
-        fontSize: 5.7,
-        cellPadding: 0.95,
+        fontSize: usePortraitMatrix ? 5.7 : 6.3,
+        cellPadding: usePortraitMatrix ? 0.95 : 1.15,
         textColor: [15, 15, 15],
-        lineColor: [35, 35, 35],
-        lineWidth: 0.2,
+        lineColor: UNIFORM_TABLE_LINE_COLOR,
+        lineWidth: UNIFORM_TABLE_LINE_WIDTH,
         valign: 'middle',
         overflow: 'linebreak'
       },
@@ -858,7 +883,9 @@ function buildPesananManualPdf(ctx) {
         textColor: [15, 15, 15],
         fontStyle: 'bold',
         halign: 'center',
-        valign: 'middle'
+        valign: 'middle',
+        lineColor: UNIFORM_TABLE_LINE_COLOR,
+        lineWidth: UNIFORM_TABLE_LINE_WIDTH
       },
       columnStyles: colStyles,
       rowPageBreak: 'avoid',
@@ -866,11 +893,13 @@ function buildPesananManualPdf(ctx) {
     };
 
     if (isLast) {
+      const sigLeftX = mLeft + (usePortraitMatrix ? 38 : 62);
+      const sigRightX = mPageW - mLeft - (usePortraitMatrix ? 42 : 66);
       renderTableWithSignature(doc, {
-        orientation: 'portrait',
+        orientation: matrixOrientation,
         startY: ly,
         continuationStartY: 16,
-        pageBottomLimit: 284,
+        pageBottomLimit: mBottomLimit,
         head: headRows,
         contentRows,
         summaryRows,
@@ -884,7 +913,7 @@ function buildPesananManualPdf(ctx) {
           let sy = sigStartY;
           targetDoc.setFont('helvetica', 'normal');
           targetDoc.setFontSize(8.2);
-          targetDoc.text(`${ctx.branch}, ${ctx.tanggalPesananId}`, pageW - left - 42, sy, { align: 'center' });
+          targetDoc.text(`${ctx.branch}, ${ctx.tanggalPesananId}`, sigRightX, sy, { align: 'center' });
           sy += 4.5;
           drawDualSignatures(
             targetDoc,
@@ -895,8 +924,8 @@ function buildPesananManualPdf(ctx) {
             ctx.mitraNamaUpper,
             ctx.mitraPimpinanUpper,
             ctx.mitraJabatanUpper,
-            left + 38,
-            pageW - left - 42,
+            sigLeftX,
+            sigRightX,
             compact ? 19 : 25
           );
         }
@@ -911,7 +940,8 @@ function buildPesananManualPdf(ctx) {
     }
   });
 
-  return doc;
+  stampManualPageNumbers(doc, { marginRight: 14, bottomOffset: 6.5, fontSize: 8 });
+  return { doc, boqOrientation: matrixOrientation };
 }
 
 function buildPesananMytaPdf(ctx) {
@@ -964,6 +994,8 @@ function buildPesananMytaPdf(ctx) {
     startY: y,
     margin: { left, right: left },
     theme: 'grid',
+    tableLineColor: UNIFORM_TABLE_LINE_COLOR,
+    tableLineWidth: UNIFORM_TABLE_LINE_WIDTH,
     head: [['I. ADMINISTRASI']],
     body: [
       [
@@ -972,69 +1004,126 @@ function buildPesananMytaPdf(ctx) {
         `3. Pelaksana Pekerjaan     :  ${ctx.mitraNamaUpper} selanjutnya disebut "MITRA"`
       ]
     ],
-    styles: { font: 'helvetica', fontSize: 8.6, textColor: [15, 15, 15], cellPadding: 3, lineColor: [30, 30, 30], lineWidth: 0.28 },
-    headStyles: { fillColor: [255, 255, 255], textColor: [15, 15, 15], halign: 'center', fontStyle: 'bold', lineColor: [30, 30, 30], lineWidth: 0.28 }
-  });
-
-  const iiLines = [
-    `a. Perjanjian Kerja Sama Kontrak Harga Satuan (KHS) Pekerjaan Pengadaan dan/atau Pemasangan Outside Plant Fiber Optik (OSP-FO), Nomor : ${ctx.mitra.kontrak || '-'} tanggal ${ctx.mitra.tanggalKontrak || '-'} antara PT. Telkom Akses dan ${ctx.mitraNamaUpper}.`
-  ];
-  ctx.amandemen.forEach((amd, idx) => {
-    const num = Number(amd.ke) > 0 ? Number(amd.ke) : idx + 1;
-    iiLines.push(
-      `${String.fromCharCode(98 + idx)}. Amandemen ${ordinalIndonesia(num)} Perjanjian Kerja Sama Kontrak Harga Satuan (KHS) Pekerjaan Pengadaan dan/atau Pemasangan Outside Plant Fiber Optik (OSP-FO), Nomor : ${amd.nomor || '-'} tanggal ${amd.tanggal || '-'} antara PT. Telkom Akses dan ${ctx.mitraNamaUpper}.`
-    );
-  });
-  let charCode = 98 + ctx.amandemen.length;
-  iiLines.push(`${String.fromCharCode(charCode++)}. Surat Penetapan Nomor : ${ctx.nomorPenetapan}, tanggal ${ctx.tanggalPenetapanId} perihal Penetapan Pekerjaan ${ctx.namaPekerjaan}`);
-  iiLines.push(`${String.fromCharCode(charCode++)}. Surat Pernyataan Kesanggupan MITRA No : ${ctx.nomorKesanggupan}, tanggal ${ctx.tanggalKesanggupanId}`);
-  iiLines.push(`${String.fromCharCode(charCode++)}. Setiap perubahan terhadap ketentuan dalam Surat Pesanan ini akan dibuat Berita Acara, dan pada akhir jangka waktu penyelesaian pekerjaan akan dirangkum ke dalam Berita Acara Rekonsiliasi Akhir yang ditandatangani Para Pihak dan berlaku mengikat serta merupakan bagian tak terpisahkan dengan Surat Pesanan ini.`);
-  iiLines.push(`${String.fromCharCode(charCode++)}. Lampiran-lampiran dalam Surat Pesanan ini merupakan bagian yang tidak terpisahkan dari Surat Pesanan ini.`);
-
-  autoTable(doc, {
-    startY: doc.lastAutoTable.finalY + 3,
-    margin: { left, right: left },
-    theme: 'grid',
-    head: [['II. SYARAT SYARAT DAN KETENTUAN UMUM']],
-    body: [[iiLines.join('\n')]],
-    styles: { font: 'helvetica', fontSize: 8.3, textColor: [15, 15, 15], cellPadding: 3, lineColor: [30, 30, 30], lineWidth: 0.28 },
-    headStyles: { fillColor: [255, 255, 255], textColor: [15, 15, 15], halign: 'center', fontStyle: 'bold', lineColor: [30, 30, 30], lineWidth: 0.28 }
-  });
-
-  const iiiBody = [
-    ['1. Lingkup Pekerjaan'],
-    [
-      `a. Lingkup Pekerjaan berdasarkan Surat Pesanan ini adalah ${ctx.namaPekerjaan}\n` +
-      'b. Lingkup Pekerjaan, Spesifikasi Teknis dan volume Pekerjaan/Bill of Quantity (BoQ) sebagaimana dimaksud dalam Lampiran-I Surat Pesanan ini.\n' +
-      'c. Detail spesifikasi teknis, List of Material, protokol uji terima sebagaimana tercantum pada Lampiran Perjanjian.'
-    ],
-    ['2. Nilai Surat Pesanan'],
-    [
-      `a. Harga borongan berdasarkan Surat Pesanan ini adalah sebesar Rp ${formatDotNumber(ctx.grandTotal)},00 (${terbilang(ctx.grandTotal)} rupiah) sudah termasuk PPN dan pajak-pajak serta bea-bea lainnya sesuai ketentuan yang berlaku.\n` +
-      `b. Adapun rincian Harga Borongan dengan pola pekerjaan (${ctx.polaPekerjaan}) tersebut adalah sebagai berikut:`
-    ]
-  ];
-
-  autoTable(doc, {
-    startY: doc.lastAutoTable.finalY + 3,
-    margin: { left, right: left },
-    theme: 'grid',
-    head: [['III. KOMERSIAL DAN TEKNIK']],
-    body: iiiBody,
-    styles: { font: 'helvetica', fontSize: 8.3, textColor: [15, 15, 15], cellPadding: 2.6, lineColor: [30, 30, 30], lineWidth: 0.28 },
-    headStyles: { fillColor: [255, 255, 255], textColor: [15, 15, 15], halign: 'center', fontStyle: 'bold', lineColor: [30, 30, 30], lineWidth: 0.28 },
-    didParseCell: (data) => {
-      if (data.section === 'body' && (data.row.index === 0 || data.row.index === 2)) {
-        data.cell.styles.fontStyle = 'bold';
-        data.cell.styles.fillColor = [245, 247, 246];
-      }
+    styles: {
+      font: 'helvetica',
+      fontSize: 8.6,
+      textColor: [15, 15, 15],
+      cellPadding: 3,
+      lineColor: UNIFORM_TABLE_LINE_COLOR,
+      lineWidth: UNIFORM_TABLE_LINE_WIDTH
+    },
+    headStyles: {
+      fillColor: [255, 255, 255],
+      textColor: [15, 15, 15],
+      halign: 'center',
+      fontStyle: 'bold',
+      lineColor: UNIFORM_TABLE_LINE_COLOR,
+      lineWidth: UNIFORM_TABLE_LINE_WIDTH
     }
   });
 
+  const iiBlocks = [
+    {
+      prefix: 'a.',
+      text: `Perjanjian Kerja Sama Kontrak Harga Satuan (KHS) Pekerjaan Pengadaan dan/atau Pemasangan Outside Plant Fiber Optik (OSP-FO), Nomor : ${ctx.mitra.kontrak || '-'} tanggal ${ctx.mitra.tanggalKontrak || '-'} antara PT. Telkom Akses dan ${ctx.mitraNamaUpper}.`
+    }
+  ];
+  ctx.amandemen.forEach((amd, idx) => {
+    const num = Number(amd.ke) > 0 ? Number(amd.ke) : idx + 1;
+    iiBlocks.push({
+      prefix: `${String.fromCharCode(98 + idx)}.`,
+      text: `Amandemen ${ordinalIndonesia(num)} Perjanjian Kerja Sama Kontrak Harga Satuan (KHS) Pekerjaan Pengadaan dan/atau Pemasangan Outside Plant Fiber Optik (OSP-FO), Nomor : ${amd.nomor || '-'} tanggal ${amd.tanggal || '-'} antara PT. Telkom Akses dan ${ctx.mitraNamaUpper}.`
+    });
+  });
+  let charCode = 98 + ctx.amandemen.length;
+  iiBlocks.push({
+    prefix: `${String.fromCharCode(charCode++)}.`,
+    text: `Surat Penetapan Nomor : ${ctx.nomorPenetapan}, tanggal ${ctx.tanggalPenetapanId} perihal Penetapan Pekerjaan ${ctx.namaPekerjaan}`
+  });
+  iiBlocks.push({
+    prefix: `${String.fromCharCode(charCode++)}.`,
+    text: `Surat Pernyataan Kesanggupan MITRA No : ${ctx.nomorKesanggupan}, tanggal ${ctx.tanggalKesanggupanId}`
+  });
+  iiBlocks.push({
+    prefix: `${String.fromCharCode(charCode++)}.`,
+    text: 'Setiap perubahan terhadap ketentuan dalam Surat Pesanan ini akan dibuat Berita Acara, dan pada akhir jangka waktu penyelesaian pekerjaan akan dirangkum ke dalam Berita Acara Rekonsiliasi Akhir yang ditandatangani Para Pihak dan berlaku mengikat serta merupakan bagian tak terpisahkan dengan Surat Pesanan ini.'
+  });
+  iiBlocks.push({
+    prefix: `${String.fromCharCode(charCode++)}.`,
+    text: 'Lampiran-lampiran dalam Surat Pesanan ini merupakan bagian yang tidak terpisahkan dari Surat Pesanan ini.'
+  });
+
+  y = drawJustifiedSectionBox({
+    doc,
+    x: left,
+    y: doc.lastAutoTable.finalY + 3,
+    width: maxW,
+    bottomLimit,
+    onPageBreak: newPortrait,
+    headerTitle: 'II. SYARAT SYARAT DAN KETENTUAN UMUM',
+    rows: [{ type: 'body', blocks: iiBlocks, padY: 2.6 }],
+    fontSize: 8.3,
+    lineH: 3.65,
+    padX: 3.0
+  });
+
+  const iiiRows = [
+    { type: 'subhead', text: '1. Lingkup Pekerjaan' },
+    {
+      type: 'body',
+      padY: 2.3,
+      blocks: [
+        {
+          prefix: 'a.',
+          text: `Lingkup Pekerjaan berdasarkan Surat Pesanan ini adalah ${ctx.namaPekerjaan}`
+        },
+        {
+          prefix: 'b.',
+          text: 'Lingkup Pekerjaan, Spesifikasi Teknis dan volume Pekerjaan/Bill of Quantity (BoQ) sebagaimana dimaksud dalam Lampiran-I Surat Pesanan ini.'
+        },
+        {
+          prefix: 'c.',
+          text: 'Detail spesifikasi teknis, List of Material, protokol uji terima sebagaimana tercantum pada Lampiran Perjanjian.'
+        }
+      ]
+    },
+    { type: 'subhead', text: '2. Nilai Surat Pesanan' },
+    {
+      type: 'body',
+      padY: 2.3,
+      blocks: [
+        {
+          prefix: 'a.',
+          text: `Harga borongan berdasarkan Surat Pesanan ini adalah sebesar Rp ${formatDotNumber(ctx.grandTotal)},00 (${terbilang(ctx.grandTotal)} rupiah) sudah termasuk PPN dan pajak-pajak serta bea-bea lainnya sesuai ketentuan yang berlaku.`
+        },
+        {
+          prefix: 'b.',
+          text: `Adapun rincian Harga Borongan dengan pola pekerjaan (${ctx.polaPekerjaan}) tersebut adalah sebagai berikut:`
+        }
+      ]
+    }
+  ];
+
+  y = drawJustifiedSectionBox({
+    doc,
+    x: left,
+    y: y + 3,
+    width: maxW,
+    bottomLimit,
+    onPageBreak: newPortrait,
+    headerTitle: 'III. KOMERSIAL DAN TEKNIK',
+    rows: iiiRows,
+    fontSize: 8.3,
+    lineH: 3.65,
+    padX: 3.0
+  });
+
   autoTable(doc, {
-    startY: doc.lastAutoTable.finalY,
+    startY: y,
     margin: { left, right: left },
     theme: 'grid',
+    tableLineColor: UNIFORM_TABLE_LINE_COLOR,
+    tableLineWidth: UNIFORM_TABLE_LINE_WIDTH,
     head: [['Deskripsi', 'Jumlah (Rp)']],
     body: [
       ['Material', formatDotNumber(ctx.materialSum)],
@@ -1044,8 +1133,22 @@ function buildPesananMytaPdf(ctx) {
       ['PPN', formatDotNumber(ctx.ppn)],
       ['Grand Total', formatDotNumber(ctx.grandTotal)]
     ],
-    styles: { font: 'helvetica', fontSize: 8.3, textColor: [15, 15, 15], cellPadding: 1.8, lineColor: [30, 30, 30], lineWidth: 0.28 },
-    headStyles: { fillColor: [255, 255, 255], textColor: [15, 15, 15], halign: 'center', fontStyle: 'bold' },
+    styles: {
+      font: 'helvetica',
+      fontSize: 8.3,
+      textColor: [15, 15, 15],
+      cellPadding: 1.8,
+      lineColor: UNIFORM_TABLE_LINE_COLOR,
+      lineWidth: UNIFORM_TABLE_LINE_WIDTH
+    },
+    headStyles: {
+      fillColor: [255, 255, 255],
+      textColor: [15, 15, 15],
+      halign: 'center',
+      fontStyle: 'bold',
+      lineColor: UNIFORM_TABLE_LINE_COLOR,
+      lineWidth: UNIFORM_TABLE_LINE_WIDTH
+    },
     columnStyles: { 0: { halign: 'left', cellWidth: maxW * 0.5 }, 1: { halign: 'right', cellWidth: maxW * 0.5 } },
     didParseCell: (data) => {
       if (data.section === 'body' && (data.row.index === 2 || data.row.index === 5)) {
@@ -1055,56 +1158,118 @@ function buildPesananMytaPdf(ctx) {
   });
 
   y = doc.lastAutoTable.finalY + 3;
-  if (y + 30 > bottomLimit) y = newPortrait();
 
   const clauseRows = [
-    [{ content: '3. Jangka Waktu Pelaksanaan Pekerjaan', styles: { fontStyle: 'bold', fillColor: [245, 247, 246] } }],
-    [`Jangka Waktu Penyelesaian Pekerjaan untuk melaksanakan Pekerjaan berdasarkan Surat Pesanan ini adalah sejak tanggal ${ctx.tanggalPesananId} sampai dengan tanggal ${ctx.deliveryDateId}.`]
+    { type: 'subhead', text: '3. Jangka Waktu Pelaksanaan Pekerjaan' },
+    {
+      type: 'body',
+      padY: 2.3,
+      blocks: [
+        {
+          text: `Jangka Waktu Penyelesaian Pekerjaan untuk melaksanakan Pekerjaan berdasarkan Surat Pesanan ini adalah sejak tanggal ${ctx.tanggalPesananId} sampai dengan tanggal ${ctx.deliveryDateId}.`
+        }
+      ]
+    }
   ];
   if (ctx.requiresJaminan) {
-    clauseRows.push([{ content: '4. Jaminan Pelaksanaan', styles: { fontStyle: 'bold', fillColor: [245, 247, 246] } }]);
-    clauseRows.push([
-      `Menyerahkan Jaminan Pelaksanaan (Performance Bond) dalam waktu paling lambat 14 (empat belas) hari kalender setelah Surat Pesanan ditandatangani, berupa Jaminan Bank dari Bank Pemerintah atau Bank Swasta Nasional atau Bank Swasta Asing atau Surety Bond yang diterbitkan oleh Perusahaan Asuransi yang dapat diterima PT. TELKOM AKSES sebesar 5% dari total harga borongan sudah termasuk PPN atau sebesar Rp ${formatDotNumber(ctx.nilaiJaminan)} (${terbilang(ctx.nilaiJaminan)} rupiah) kepada Unit ${ctx.sharedServiceUnit}.`
-    ]);
+    clauseRows.push({ type: 'subhead', text: '4. Jaminan Pelaksanaan' });
+    clauseRows.push({
+      type: 'body',
+      padY: 2.3,
+      blocks: [
+        {
+          text: `Menyerahkan Jaminan Pelaksanaan (Performance Bond) dalam waktu paling lambat 14 (empat belas) hari kalender setelah Surat Pesanan ditandatangani, berupa Jaminan Bank dari Bank Pemerintah atau Bank Swasta Nasional atau Bank Swasta Asing atau Surety Bond yang diterbitkan oleh Perusahaan Asuransi yang dapat diterima PT. TELKOM AKSES sebesar 5% dari total harga borongan sudah termasuk PPN atau sebesar Rp ${formatDotNumber(ctx.nilaiJaminan)} (${terbilang(ctx.nilaiJaminan)} rupiah) kepada Unit ${ctx.sharedServiceUnit}.`
+        }
+      ]
+    });
   }
-  autoTable(doc, {
-    startY: y,
-    margin: { left, right: left },
-    theme: 'grid',
-    body: clauseRows,
-    styles: { font: 'helvetica', fontSize: 8.3, textColor: [15, 15, 15], cellPadding: 2.6, lineColor: [30, 30, 30], lineWidth: 0.28 }
+  const clauseMeasure = measureJustifiedSectionBox({
+    doc,
+    width: maxW,
+    rows: clauseRows,
+    fontSize: 8.3,
+    lineH: 3.65,
+    padX: 3.0
+  });
+  if (y + clauseMeasure.totalHeight > bottomLimit) {
+    y = newPortrait();
+  }
+  y = drawJustifiedSectionBox({
+    doc,
+    x: left,
+    y,
+    width: maxW,
+    bottomLimit,
+    onPageBreak: newPortrait,
+    rows: clauseRows,
+    fontSize: 8.3,
+    lineH: 3.65,
+    padX: 3.0
   });
 
-  const ivText =
-    'Dalam implementasi Surat Pesanan ini, Pengawasan Pelaksanaan Pekerjaan, Uji Terima, Rekonsiliasi dan Berita Acara Serah Terima Pertama (BAST-I) dan Berita Acara Serah Terima Kedua (BAST-II) menurut Surat Pesanan ini, dilakukan oleh Telkom Akses dengan ketentuan berikut:\n\n' +
-    'a. Pengawasan Pelaksanaan Pekerjaan dilakukan oleh PT. TELKOM AKSES cq. Pengawas Pelaksana (Waslak).\n' +
-    'b. Pengawas Pelaksana (Waslak) PT. TELKOM AKSES menunjuk dan menetapkan Tim Uji Terima yang diberi tugas untuk melakukan uji terima atas Pekerjaan MITRA.\n' +
-    'c. Berita Acara Uji Terima (BAUT) ditandatangani oleh PT. TELKOM AKSES cq. Tim Uji Terima, Pengawas Pelaksana (Waslak) dan MITRA.\n' +
-    `d. Berita Acara Serah Terima Pertama (BAST-I) ditandatangani oleh PT. TELKOM AKSES c.q ${ctx.signatory.jabatanTitle} dan MITRA.\n` +
-    `e. Berita Acara Serah Terima Kedua (BAST-II) ditandatangani oleh PT. TELKOM AKSES c.q ${ctx.signatory.jabatanTitle} dan MITRA.\n\n` +
-    'Ketentuan ini merupakan tambahan dari ketentuan dalam Surat Penetapan, dan hanya berlaku untuk Surat Pesanan ini.\n' +
-    'Surat pesanan ini dibuat dalam rangkap 2 (dua) ASLI masing-masing sama bunyinya di atas kertas bermaterai cukup serta mempunyai kekuatan hukum yang sama setelah ditandatangani oleh kedua belah pihak dan merupakan bagian yang tidak terpisahkan dari Perjanjian Kerjasama Kontrak Harga Satuan (KHS) Pekerjaan Pengadaan dan/atau Pemasangan Outside Plant Fiber Optik (OSP-FO).\n\n' +
-    'Demikian Surat Pesanan ini dibuat dengan itikad baik dan telah disepakati oleh Para Pihak.';
+  const ivBlocks = [
+    {
+      text: 'Dalam implementasi Surat Pesanan ini, Pengawasan Pelaksanaan Pekerjaan, Uji Terima, Rekonsiliasi dan Berita Acara Serah Terima Pertama (BAST-I) dan Berita Acara Serah Terima Kedua (BAST-II) menurut Surat Pesanan ini, dilakukan oleh Telkom Akses dengan ketentuan berikut:',
+      gapAfter: 2.0
+    },
+    {
+      prefix: 'a.',
+      text: 'Pengawasan Pelaksanaan Pekerjaan dilakukan oleh PT. TELKOM AKSES cq. Pengawas Pelaksana (Waslak).'
+    },
+    {
+      prefix: 'b.',
+      text: 'Pengawas Pelaksana (Waslak) PT. TELKOM AKSES menunjuk dan menetapkan Tim Uji Terima yang diberi tugas untuk melakukan uji terima atas Pekerjaan MITRA.'
+    },
+    {
+      prefix: 'c.',
+      text: 'Berita Acara Uji Terima (BAUT) ditandatangani oleh PT. TELKOM AKSES cq. Tim Uji Terima, Pengawas Pelaksana (Waslak) dan MITRA.'
+    },
+    {
+      prefix: 'd.',
+      text: `Berita Acara Serah Terima Pertama (BAST-I) ditandatangani oleh PT. TELKOM AKSES c.q ${ctx.signatory.jabatanTitle} dan MITRA.`
+    },
+    {
+      prefix: 'e.',
+      text: `Berita Acara Serah Terima Kedua (BAST-II) ditandatangani oleh PT. TELKOM AKSES c.q ${ctx.signatory.jabatanTitle} dan MITRA.`,
+      gapAfter: 2.2
+    },
+    {
+      text: 'Ketentuan ini merupakan tambahan dari ketentuan dalam Surat Penetapan, dan hanya berlaku untuk Surat Pesanan ini.',
+      gapAfter: 1.0
+    },
+    {
+      text: 'Surat pesanan ini dibuat dalam rangkap 2 (dua) ASLI masing-masing sama bunyinya di atas kertas bermaterai cukup serta mempunyai kekuatan hukum yang sama setelah ditandatangani oleh kedua belah pihak dan merupakan bagian yang tidak terpisahkan dari Perjanjian Kerjasama Kontrak Harga Satuan (KHS) Pekerjaan Pengadaan dan/atau Pemasangan Outside Plant Fiber Optik (OSP-FO).',
+      gapAfter: 2.0
+    },
+    {
+      text: 'Demikian Surat Pesanan ini dibuat dengan itikad baik dan telah disepakati oleh Para Pihak.',
+      gapAfter: 0
+    }
+  ];
 
-  const ivOpts = {
-    margin: { left, right: left },
-    theme: 'grid',
-    styles: { font: 'helvetica', fontSize: 8.3, textColor: [15, 15, 15], cellPadding: 3, lineColor: [30, 30, 30], lineWidth: 0.28 },
-    headStyles: { fillColor: [255, 255, 255], textColor: [15, 15, 15], halign: 'center', fontStyle: 'bold', lineColor: [30, 30, 30], lineWidth: 0.28 }
+  const ivSpec = {
+    doc,
+    width: maxW,
+    headerTitle: 'IV. KETENTUAN LAIN',
+    rows: [{ type: 'body', blocks: ivBlocks, padY: 2.8 }],
+    fontSize: 8.3,
+    lineH: 3.65,
+    padX: 3.0
   };
-  let ivStartY = doc.lastAutoTable.finalY + 3;
-  const ivMeasure = measureAutoTable('portrait', ivStartY, ivOpts, [['IV. KETENTUAN LAIN']], [[ivText]]);
-  if (ivMeasure.pages > 1 || ivMeasure.finalY + 9 + 34 > bottomLimit) {
+  let ivStartY = y + 3;
+  const ivMeasure = measureJustifiedSectionBox(ivSpec);
+  if (ivStartY + ivMeasure.totalHeight + 9 + 48 > bottomLimit) {
     ivStartY = newPortrait();
   }
-  autoTable(doc, {
-    ...ivOpts,
-    startY: ivStartY,
-    head: [['IV. KETENTUAN LAIN']],
-    body: [[ivText]]
+  y = drawJustifiedSectionBox({
+    ...ivSpec,
+    x: left,
+    y: ivStartY,
+    bottomLimit,
+    onPageBreak: newPortrait
   });
 
-  y = doc.lastAutoTable.finalY + 9;
+  y += 9;
   drawDualSignatures(
     doc,
     y,
@@ -1115,7 +1280,8 @@ function buildPesananMytaPdf(ctx) {
     ctx.mitraPimpinanTitle,
     ctx.mitraJabatanTitle,
     left + 40,
-    pageW - left - 44
+    pageW - left - 44,
+    MATERAI_SIG_GAP
   );
 
   // Landscape Rekap BOQ Surat Pesanan.
@@ -1202,15 +1368,24 @@ function buildPesananMytaPdf(ctx) {
     tableOptions: {
       margin: { top: 14, bottom: 16, left: landLeft, right: landLeft },
       theme: 'grid',
+      tableLineColor: UNIFORM_TABLE_LINE_COLOR,
+      tableLineWidth: UNIFORM_TABLE_LINE_WIDTH,
       styles: {
         font: 'helvetica',
         fontSize: 6.4,
         cellPadding: { top: 1.05, right: 1.4, bottom: 1.05, left: 1.4 },
         textColor: [15, 15, 15],
-        lineColor: [35, 35, 35],
-        lineWidth: 0.25
+        lineColor: UNIFORM_TABLE_LINE_COLOR,
+        lineWidth: UNIFORM_TABLE_LINE_WIDTH
       },
-      headStyles: { fillColor: [255, 255, 255], textColor: [15, 15, 15], halign: 'center', fontStyle: 'bold' },
+      headStyles: {
+        fillColor: [255, 255, 255],
+        textColor: [15, 15, 15],
+        halign: 'center',
+        fontStyle: 'bold',
+        lineColor: UNIFORM_TABLE_LINE_COLOR,
+        lineWidth: UNIFORM_TABLE_LINE_WIDTH
+      },
       columnStyles: {
         0: { cellWidth: 7, halign: 'center' },
         1: { cellWidth: 16 },
@@ -1295,8 +1470,24 @@ function buildPesananMytaPdf(ctx) {
     const lopTableOpts = {
       margin: { top: 14, bottom: 16, left: landLeft, right: landLeft },
       theme: 'grid',
-      styles: { font: 'helvetica', fontSize: 7.4, cellPadding: 2, textColor: [15, 15, 15], lineColor: [35, 35, 35], lineWidth: 0.25 },
-      headStyles: { fillColor: [255, 255, 255], textColor: [15, 15, 15], halign: 'center', fontStyle: 'bold' },
+      tableLineColor: UNIFORM_TABLE_LINE_COLOR,
+      tableLineWidth: UNIFORM_TABLE_LINE_WIDTH,
+      styles: {
+        font: 'helvetica',
+        fontSize: 7.4,
+        cellPadding: 2,
+        textColor: [15, 15, 15],
+        lineColor: UNIFORM_TABLE_LINE_COLOR,
+        lineWidth: UNIFORM_TABLE_LINE_WIDTH
+      },
+      headStyles: {
+        fillColor: [255, 255, 255],
+        textColor: [15, 15, 15],
+        halign: 'center',
+        fontStyle: 'bold',
+        lineColor: UNIFORM_TABLE_LINE_COLOR,
+        lineWidth: UNIFORM_TABLE_LINE_WIDTH
+      },
       columnStyles: {
         0: { cellWidth: 8, halign: 'center' },
         1: { cellWidth: 29 },
@@ -1350,6 +1541,7 @@ function buildPesananMytaPdf(ctx) {
 
 export function generatePesananPdf({
   version = 'myta',
+  boqOrientation = 'portrait',
   pesanan,
   kesanggupan,
   penetapan,
@@ -1359,7 +1551,15 @@ export function generatePesananPdf({
 }) {
   const normalizedVersion = String(version || 'myta').toLowerCase() === 'manual' ? 'manual' : 'myta';
   const ctx = buildContext({ pesanan, kesanggupan, penetapan, mitra, khsData, nakerData });
-  const doc = normalizedVersion === 'manual' ? buildPesananManualPdf(ctx) : buildPesananMytaPdf(ctx);
+  let doc;
+  let resolvedBoqOrientation = 'landscape';
+  if (normalizedVersion === 'manual') {
+    const built = buildPesananManualPdf(ctx, { boqOrientation });
+    doc = built.doc;
+    resolvedBoqOrientation = built.boqOrientation;
+  } else {
+    doc = buildPesananMytaPdf(ctx);
+  }
   const arrayBuffer = doc.output('arraybuffer');
   const blob = new Blob([arrayBuffer], { type: 'application/pdf' });
   const filename = buildPesananPdfFilename(
@@ -1369,6 +1569,7 @@ export function generatePesananPdf({
 
   return {
     version: normalizedVersion,
+    boqOrientation: resolvedBoqOrientation,
     filename,
     pageCount: doc.getNumberOfPages(),
     blob,

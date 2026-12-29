@@ -1,17 +1,31 @@
 import { iconSpan } from '../components/icons.js';
 import { renderEmptyState } from '../components/states.js';
 import { escapeHtml, formatNumber } from '../utils/format.js';
-import { BRANCH_OPTIONS, PENETAPAN_STATUSES } from '../utils/penetapanStore.js';
+import { formatArinaDisplay } from '../utils/pelimpahanStore.js';
+import {
+  BRANCH_OPTIONS,
+  buildPenetapanRows,
+  PENETAPAN_STATUSES
+} from '../utils/penetapanStore.js';
 import { bindSortableTable, sortHeaderCell } from '../utils/sort.js';
 
 function statusBadgeClass(status) {
+  if (status === 'Create Penetapan') return 'badge-ok';
   if (status === 'Done') return 'badge-done';
   if (status === 'Cancel') return 'badge-alert';
   return 'badge-warn';
 }
 
+export function getAllPenetapanRows(state) {
+  return buildPenetapanRows(
+    state.penetapanList || [],
+    state.pelimpahanList || [],
+    state.khsData || null
+  );
+}
+
 export function getFilteredPenetapan(state) {
-  const list = Array.isArray(state.penetapanList) ? state.penetapanList : [];
+  const list = getAllPenetapanRows(state);
   const f = state.penetapanFilters || {};
   const globalQ = (state.search?.penetapan || '').trim().toLowerCase();
   const idQ = (f.id || '').trim().toLowerCase();
@@ -22,15 +36,30 @@ export function getFilteredPenetapan(state) {
     if (f.mitra && item.mitra !== f.mitra) return false;
     if (f.branch && item.branch !== f.branch) return false;
     if (f.status && item.status !== f.status) return false;
-    if (idQ && !String(item.id || '').toLowerCase().includes(idQ)) return false;
+    if (idQ) {
+      const arinaLabel = item.isFromPelimpahan ? formatArinaDisplay(item.idArina).toLowerCase() : '';
+      const idMatch =
+        String(item.id || '').toLowerCase().includes(idQ) ||
+        String(item.pelimpahanId || '').toLowerCase().includes(idQ) ||
+        arinaLabel.includes(idQ);
+      if (!idMatch) return false;
+    }
     if (uraianQ && !String(item.namaPekerjaan || '').toLowerCase().includes(uraianQ)) return false;
-    if (suratQ && !String(item.nomorSurat || '').toLowerCase().includes(suratQ)) return false;
+    if (suratQ) {
+      const combined = `${item.nomorSurat || ''} ${item.idPr || ''} ${item.nomorJustifikasi || ''} ${item.nomorNdePelimpahan || ''}`.toLowerCase();
+      if (!combined.includes(suratQ)) return false;
+    }
     if (!globalQ) return true;
     return (
       String(item.id || '').toLowerCase().includes(globalQ) ||
+      String(item.pelimpahanId || '').toLowerCase().includes(globalQ) ||
+      (item.isFromPelimpahan && formatArinaDisplay(item.idArina).toLowerCase().includes(globalQ)) ||
       String(item.mitra || '').toLowerCase().includes(globalQ) ||
       String(item.namaPekerjaan || '').toLowerCase().includes(globalQ) ||
       String(item.nomorSurat || '').toLowerCase().includes(globalQ) ||
+      String(item.idPr || '').toLowerCase().includes(globalQ) ||
+      String(item.nomorJustifikasi || '').toLowerCase().includes(globalQ) ||
+      String(item.nomorNdePelimpahan || '').toLowerCase().includes(globalQ) ||
       String(item.branch || '').toLowerCase().includes(globalQ) ||
       String(item.status || '').toLowerCase().includes(globalQ)
     );
@@ -40,9 +69,12 @@ export function getFilteredPenetapan(state) {
 export function getPenetapanExportPayload(state) {
   const rows = getFilteredPenetapan(state).map((p) => [
     p.id,
+    p.pelimpahanId || '-',
+    p.isFromPelimpahan ? formatArinaDisplay(p.idArina) : '-',
     p.mitra || '-',
     p.namaPekerjaan || '-',
     p.nomorSurat || '-',
+    p.idPr || '-',
     p.branch || '-',
     p.paket || '-',
     p.khsId || '-',
@@ -56,9 +88,12 @@ export function getPenetapanExportPayload(state) {
     filename: 'osp-fo-list-penetapan.csv',
     headers: [
       'ID',
+      'ID Pelimpahan',
+      'ID ARINA',
       'Mitra',
       'Uraian Pekerjaan',
       'Surat Penetapan',
+      'ID PR',
       'Branch',
       'Paket KHS',
       'Periode KHS',
@@ -103,21 +138,25 @@ function getActionMenuEl() {
 }
 
 function getActionsForStatus(status) {
-  if (status === 'Done') {
-    return [
+  let base;
+  if (status === 'Create Penetapan') {
+    base = [{ key: 'create', label: 'Create', icon: 'plus' }];
+  } else if (status === 'Done') {
+    base = [
       { key: 'edit', label: 'Edit', icon: 'edit' },
       { key: 'generate', label: 'Generate', icon: 'filePdf' },
       { key: 'view', label: 'View', icon: 'eye' },
       { key: 'download', label: 'Download', icon: 'download' }
     ];
-  }
-  if (status === 'Draft Penetapan') {
-    return [
+  } else if (status === 'Draft Penetapan') {
+    base = [
       { key: 'edit', label: 'Edit', icon: 'edit' },
       { key: 'view', label: 'View', icon: 'eye' }
     ];
+  } else {
+    base = [{ key: 'view', label: 'View', icon: 'eye' }];
   }
-  return [{ key: 'view', label: 'View', icon: 'eye' }];
+  return [...base, { key: 'delete', label: 'Delete', icon: 'trash', danger: true }];
 }
 
 function openPenetapanActionMenu(trigger, item, callbacks) {
@@ -132,7 +171,7 @@ function openPenetapanActionMenu(trigger, item, callbacks) {
   menu.innerHTML = actions
     .map(
       (act) => `
-        <button type="button" role="menuitem" class="pen-action-menu-item" data-pen-act="${escapeHtml(act.key)}">
+        <button type="button" role="menuitem" class="pen-action-menu-item${act.danger ? ' is-danger' : ''}" data-pen-act="${escapeHtml(act.key)}">
           ${iconSpan(act.icon)}
           <span>${escapeHtml(act.label)}</span>
         </button>
@@ -167,7 +206,9 @@ function openPenetapanActionMenu(trigger, item, callbacks) {
     btn.addEventListener('click', () => {
       const actKey = btn.dataset.penAct;
       destroyPenetapanActionMenu();
-      if (actKey === 'edit') {
+      if (actKey === 'create') {
+        callbacks.openCreatePenetapanFromPelimpahan?.(item.pelimpahanId);
+      } else if (actKey === 'edit') {
         callbacks.openEditPenetapan?.(item.id);
       } else if (actKey === 'generate') {
         callbacks.openGeneratePenetapanPdf?.(item.id);
@@ -175,6 +216,15 @@ function openPenetapanActionMenu(trigger, item, callbacks) {
         callbacks.openViewPenetapan?.(item.id);
       } else if (actKey === 'download') {
         callbacks.openDownloadPenetapanPdf?.(item.id);
+      } else if (actKey === 'delete') {
+        callbacks.onRequestDeleteOspFoJob?.({
+          sourceStage: 'penetapan',
+          pelimpahanId: item.pelimpahanId || '',
+          penetapanId: item.hasSavedPenetapan ? item.id : '',
+          displayId: item.id,
+          namaPekerjaan: item.namaPekerjaan,
+          mitra: item.mitra
+        });
       }
     });
   });
@@ -227,20 +277,49 @@ function buildRowsHtml(rows) {
   return rows
     .map((item) => {
       const badgeCls = statusBadgeClass(item.status);
+      const rowKey = item.rowKey || item.id;
+      let idSubHtml = '';
+      if (item.isFromPelimpahan && !item.hasSavedPenetapan) {
+        const arinaClean = String(item.idArina || '').trim();
+        idSubHtml = arinaClean
+          ? `<div class="ksg-sub-cell tabular-nums">${escapeHtml(arinaClean)}</div>`
+          : `<div class="ksg-sub-cell"><span class="badge badge-neutral">NON ARINA</span></div>`;
+      } else if (item.isFromPelimpahan && item.hasSavedPenetapan && item.pelimpahanId) {
+        idSubHtml = `<div class="ksg-sub-cell tabular-nums">Dari ${escapeHtml(item.pelimpahanId)}</div>`;
+      }
+
+      const idPrClean = String(item.idPr || '').trim();
+      const suratCellHtml =
+        item.isFromPelimpahan && !item.hasSavedPenetapan
+          ? `
+            <div class="tabular-nums">-</div>
+            <div class="ksg-sub-cell tabular-nums">NDE: ${escapeHtml(item.nomorNdePelimpahan || '-')}</div>
+          `
+          : `
+            <div>${escapeHtml(item.nomorSurat || '-')}</div>
+            ${idPrClean ? `<div class="ksg-sub-cell tabular-nums">PR: ${escapeHtml(idPrClean)}</div>` : ''}
+          `;
+
       return `
         <tr>
-          <td class="tabular-nums">${escapeHtml(item.id)}</td>
+          <td class="tabular-nums">
+            <div>${escapeHtml(item.id)}</div>
+            ${idSubHtml}
+          </td>
           <td class="pen-mitra-cell">${escapeHtml(item.mitra || '-')}</td>
           <td class="pen-uraian-cell">${escapeHtml(item.namaPekerjaan || '-')}</td>
-          <td class="pen-surat-cell tabular-nums">${escapeHtml(item.nomorSurat || '-')}</td>
-          <td>${escapeHtml(item.branch || '-')}</td>
+          <td class="pen-surat-cell tabular-nums">${suratCellHtml}</td>
+          <td>
+            <div>${escapeHtml(item.branch || '-')}</div>
+            ${item.paket ? `<div class="ksg-sub-cell tabular-nums">${escapeHtml(item.paket)}</div>` : ''}
+          </td>
           <td class="align-right tabular-nums" data-value="${Number(item.nilaiTotal) || 0}">${formatNumber(item.nilaiTotal || 0)}</td>
           <td><span class="badge ${badgeCls}">${escapeHtml(item.status)}</span></td>
           <td class="align-right">
             <button
               type="button"
               class="table-action-link pen-detail-trigger"
-              data-pen-menu-id="${escapeHtml(item.id)}"
+              data-pen-menu-key="${escapeHtml(rowKey)}"
               aria-haspopup="menu"
               aria-expanded="false"
               aria-controls="pen-action-menu"
@@ -256,7 +335,7 @@ function buildRowsHtml(rows) {
 }
 
 export function renderPenetapanListPage(container, state, callbacks) {
-  const allList = Array.isArray(state.penetapanList) ? state.penetapanList : [];
+  const allList = getAllPenetapanRows(state);
   const f = state.penetapanFilters || { id: '', mitra: '', uraian: '', surat: '', branch: '', status: '' };
   const hasActiveFilter = Boolean(
     (state.search?.penetapan || '').trim() ||
@@ -268,7 +347,7 @@ export function renderPenetapanListPage(container, state, callbacks) {
       f.status
   );
 
-  const mitraOptionsSet = new Set(allList.map((item) => item.mitra).filter(Boolean));
+  const mitraOptionsSet = new Set(allList.map((item) => item.mitra).filter((m) => m && m !== '-'));
   const mitraOptions = [...mitraOptionsSet]
     .sort((a, b) => a.localeCompare(b, 'id'))
     .map((name) => `<option value="${escapeHtml(name)}" ${f.mitra === name ? 'selected' : ''}>${escapeHtml(name)}</option>`)
@@ -277,7 +356,7 @@ export function renderPenetapanListPage(container, state, callbacks) {
   const branchNames = [
     ...new Set([
       ...BRANCH_OPTIONS.map((b) => b.name),
-      ...allList.map((item) => item.branch).filter(Boolean)
+      ...allList.map((item) => item.branch).filter((b) => b && b !== '-')
     ])
   ];
   const branchOptions = branchNames
@@ -288,6 +367,7 @@ export function renderPenetapanListPage(container, state, callbacks) {
     (st) => `<option value="${escapeHtml(st)}" ${f.status === st ? 'selected' : ''}>${escapeHtml(st)}</option>`
   ).join('');
 
+  const createCount = allList.filter((x) => x.status === 'Create Penetapan').length;
   const doneCount = allList.filter((x) => x.status === 'Done').length;
   const draftCount = allList.filter((x) => x.status === 'Draft Penetapan').length;
   const cancelCount = allList.filter((x) => x.status === 'Cancel').length;
@@ -298,13 +378,13 @@ export function renderPenetapanListPage(container, state, callbacks) {
       <div class="pen-filter-controls">
         <div class="filter-control pen-filter-short ${f.id.trim() ? 'is-active' : ''}">
           ${iconSpan('filter')}
-          <label class="sr-only" for="pen-filter-id">Filter ID</label>
+          <label class="sr-only" for="pen-filter-id">Filter ID atau ARINA</label>
           <input
             id="pen-filter-id"
             class="filter-input"
             type="search"
             value="${escapeHtml(f.id)}"
-            placeholder="ID"
+            placeholder="ID / ARINA"
             autocomplete="off"
           />
         </div>
@@ -333,7 +413,7 @@ export function renderPenetapanListPage(container, state, callbacks) {
 
         <div class="filter-control pen-filter-mid ${f.surat.trim() ? 'is-active' : ''}">
           ${iconSpan('filter')}
-          <label class="sr-only" for="pen-filter-surat">Filter Nomor Surat Penetapan</label>
+          <label class="sr-only" for="pen-filter-surat">Filter Nomor Surat Penetapan atau NDE</label>
           <input
             id="pen-filter-surat"
             class="filter-input"
@@ -374,7 +454,7 @@ export function renderPenetapanListPage(container, state, callbacks) {
 
     <div class="result-summary-bar">
       <p id="pen-result-count" role="status" aria-live="polite" class="tabular-nums">
-        Menampilkan ${filtered.length} dari ${allList.length} penetapan (${doneCount} Done, ${draftCount} Draft, ${cancelCount} Cancel)
+        Menampilkan ${filtered.length} dari ${allList.length} penetapan (${createCount} Perlu Dibuat, ${doneCount} Done, ${draftCount} Draft, ${cancelCount} Cancel)
       </p>
       <span>Sumber WBS: PID_SULBAGSEL.xlsx &amp; KHS</span>
     </div>
@@ -415,7 +495,7 @@ export function renderPenetapanListPage(container, state, callbacks) {
   const renderTableOnly = () => {
     destroyPenetapanActionMenu();
     const rows = getFilteredPenetapan(state);
-    countEl.textContent = `Menampilkan ${rows.length} dari ${allList.length} penetapan (${doneCount} Done, ${draftCount} Draft, ${cancelCount} Cancel)`;
+    countEl.textContent = `Menampilkan ${rows.length} dari ${allList.length} penetapan (${createCount} Perlu Dibuat, ${doneCount} Done, ${draftCount} Draft, ${cancelCount} Cancel)`;
 
     if (!rows.length) {
       if (!allList.length) {
@@ -466,11 +546,11 @@ export function renderPenetapanListPage(container, state, callbacks) {
       container.querySelector('#penetapan-sort-status')
     );
 
-    const rowById = new Map(rows.map((r) => [String(r.id), r]));
-    tableHost.querySelectorAll('[data-pen-menu-id]').forEach((btn) => {
+    const rowByKey = new Map(rows.map((r) => [String(r.rowKey || r.id), r]));
+    tableHost.querySelectorAll('[data-pen-menu-key]').forEach((btn) => {
       btn.addEventListener('click', (event) => {
         event.stopPropagation();
-        const item = rowById.get(String(btn.dataset.penMenuId));
+        const item = rowByKey.get(String(btn.dataset.penMenuKey));
         if (item) {
           openPenetapanActionMenu(btn, item, callbacks);
         }

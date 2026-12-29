@@ -13,11 +13,20 @@ import { applyKhsOverrides } from './utils/khsStore.js';
 import { applyMitraOverrides, recomputeMitraMeta } from './utils/mitraStore.js';
 import {
   cancelPenetapanById,
+  buildPenetapanRows,
   loadPenetapanList,
   recomputeRecordSummary,
   savePenetapanList,
+  syncPenetapanFromPelimpahan,
   upsertPenetapan
 } from './utils/penetapanStore.js';
+import {
+  cancelPelimpahanById,
+  loadPelimpahanList,
+  recomputePelimpahanSummary,
+  savePelimpahanList,
+  upsertPelimpahan
+} from './utils/pelimpahanStore.js';
 import {
   buildKesanggupanRows,
   cancelKesanggupanById,
@@ -32,9 +41,35 @@ import {
   savePesananList,
   upsertPesanan
 } from './utils/pesananStore.js';
-import { applyPidOverride, buildPidDataset } from './utils/pidStore.js';
+import {
+  buildUtAbdRows,
+  cancelUtAbdById,
+  loadUtAbdList,
+  saveUtAbdList,
+  upsertUtAbd
+} from './utils/utAbdStore.js';
+import {
+  buildAktualRows,
+  cancelAktualById,
+  loadAktualList,
+  saveAktualList,
+  upsertAktual
+} from './utils/aktualStore.js';
+import {
+  addManualPidRecord,
+  applyPidOverride,
+  buildPidDataset,
+  deleteManualPidRecord,
+  loadManualPidRecords,
+  rebuildActivePidDataset
+} from './utils/pidStore.js';
 import { applyNakerOverrides, recomputeNakerMeta } from './utils/nakerStore.js';
-import { formatOspFoId, normalizePenetapanId } from './utils/ospFoIds.js';
+import {
+  formatOspFoId,
+  normalizePelimpahanId,
+  normalizePenetapanId,
+  normalizeUtAbdId
+} from './utils/ospFoIds.js';
 import {
   getDashboardExportPayload,
   renderDashboardPage
@@ -46,6 +81,15 @@ import {
 } from './pages/khs.js';
 import { getMitraExportPayload, renderMitraPage } from './pages/mitra.js';
 import { getNakerExportPayload, renderNakerPage } from './pages/naker.js';
+import {
+  destroyPelimpahanFormResources,
+  renderPelimpahanFormPage
+} from './pages/pelimpahanForm.js';
+import {
+  destroyPelimpahanActionMenu,
+  getPelimpahanExportPayload,
+  renderPelimpahanListPage
+} from './pages/pelimpahanList.js';
 import {
   destroyKesanggupanFormResources,
   renderKesanggupanFormPage
@@ -65,6 +109,25 @@ import {
   renderPesananListPage
 } from './pages/pesananList.js';
 import {
+  destroyUtAbdFormResources,
+  renderUtAbdFormPage
+} from './pages/utAbdForm.js';
+import {
+  destroyUtAbdActionMenu,
+  getUtAbdExportPayload,
+  renderUtAbdListPage
+} from './pages/utAbdList.js';
+import {
+  destroyAktualFormResources,
+  renderAktualFormPage
+} from './pages/aktualForm.js';
+import {
+  destroyAktualActionMenu,
+  getAktualExportPayload,
+  renderAktualListPage
+} from './pages/aktualList.js';
+import {
+  destroyPenetapanFormResources,
   destroyPenetapanSuggestPopover,
   renderPenetapanFormPage
 } from './pages/penetapanForm.js';
@@ -75,20 +138,35 @@ import {
 } from './pages/penetapanList.js';
 import { getPidExportPayload, renderPidPage } from './pages/pid.js';
 import {
+  openAktualGenerateModal,
   openKesanggupanPdfModal,
   openPenetapanDownloadModal,
   openPenetapanPdfModal,
-  openPesananPdfModal
+  openPesananPdfModal,
+  openPinDeleteModal,
+  openUtAbdGenerateModal
 } from './components/modal.js';
+import {
+  clearStageSuppression,
+  executeCascadeDelete,
+  OSP_FO_DELETE_PIN,
+  resolveCascadeDeleteTargets
+} from './utils/ospFoCascadeDelete.js';
 
 const VALID_ROUTES = new Set([
   'overview',
+  'osp-fo-pelimpahan',
+  'osp-fo-create-pelimpahan',
   'osp-fo-penetapan',
   'osp-fo-create-penetapan',
   'osp-fo-kesanggupan',
   'osp-fo-create-kesanggupan',
   'osp-fo-pesanan',
   'osp-fo-create-pesanan',
+  'osp-fo-ut-abd',
+  'osp-fo-create-ut-abd',
+  'osp-fo-aktual',
+  'osp-fo-create-aktual',
   'mitra',
   'khs',
   'pid',
@@ -108,14 +186,23 @@ const state = {
   nakerData: null,
   sapData: null,
   lastPdfVersion: 'myta',
+  lastManualBoqOrientation: 'portrait',
+  lastAktualBoqOrientation: 'portrait',
+  lastAktualTkOrientation: 'landscape',
+  pelimpahanList: [],
   penetapanList: [],
   kesanggupanList: [],
   pesananList: [],
+  utAbdList: [],
+  aktualList: [],
   search: {
     overview: '',
+    pelimpahan: '',
     penetapan: '',
     kesanggupan: '',
     pesanan: '',
+    utAbd: '',
+    aktual: '',
     mitra: '',
     khs: '',
     pid: '',
@@ -157,6 +244,17 @@ const state = {
     page: 1,
     pageSize: 100
   },
+  pelimpahanFilters: {
+    id: '',
+    uraian: '',
+    surat: '',
+    branch: '',
+    status: ''
+  },
+  pelimpahanEditor: {
+    mode: 'create',
+    editingId: null
+  },
   penetapanFilters: {
     id: '',
     mitra: '',
@@ -167,7 +265,8 @@ const state = {
   },
   penetapanEditor: {
     mode: 'create',
-    editingId: null
+    editingId: null,
+    pelimpahanId: null
   },
   kesanggupanFilters: {
     id: '',
@@ -191,6 +290,34 @@ const state = {
   },
   pesananEditor: {
     mode: 'create',
+    penetapanId: null
+  },
+  utAbdFilters: {
+    id: '',
+    mitra: '',
+    uraian: '',
+    surat: '',
+    branch: '',
+    status: ''
+  },
+  utAbdEditor: {
+    mode: 'create',
+    utId: null,
+    penetapanId: null,
+    batchIndex: 1,
+    parentUtId: ''
+  },
+  aktualFilters: {
+    id: '',
+    mitra: '',
+    uraian: '',
+    jenis: '',
+    branch: '',
+    status: ''
+  },
+  aktualEditor: {
+    mode: 'create',
+    utId: null,
     penetapanId: null
   }
 };
@@ -250,6 +377,26 @@ function closeAllPopovers() {
 
 function buildNotifications() {
   const items = [];
+  const draftPelimpahan = state.pelimpahanList.filter((p) => p.status === 'Draft Pelimpahan').length;
+  if (draftPelimpahan > 0) {
+    items.push({
+      title: `${draftPelimpahan} Pelimpahan berstatus Draft`,
+      desc: 'Klik untuk melengkapi pengajuan Pelimpahan Mitra OSP-FO.',
+      action: 'open-pelimpahan'
+    });
+  }
+  const createPenCount = buildPenetapanRows(
+    state.penetapanList,
+    state.pelimpahanList,
+    state.khsData
+  ).filter((p) => p.status === 'Create Penetapan').length;
+  if (createPenCount > 0) {
+    items.push({
+      title: `${createPenCount} Penetapan perlu dibuat`,
+      desc: 'Klik untuk melihat Pelimpahan Mitra Done yang menunggu penetapan mitra.',
+      action: 'open-penetapan-create'
+    });
+  }
   const draftPenetapan = state.penetapanList.filter((p) => p.status === 'Draft Penetapan').length;
   if (draftPenetapan > 0) {
     items.push({
@@ -280,6 +427,33 @@ function buildNotifications() {
       action: 'open-pesanan'
     });
   }
+  const createUtCount = buildUtAbdRows(
+    state.penetapanList,
+    state.kesanggupanList,
+    state.pesananList,
+    state.utAbdList
+  ).filter((u) => u.status === 'Create UT & ABD').length;
+  if (createUtCount > 0) {
+    items.push({
+      title: `${createUtCount} UT & ABD perlu dibuat`,
+      desc: 'Klik untuk membuka Pesanan Done yang menunggu BAUT & BA ABD.',
+      action: 'open-ut-abd'
+    });
+  }
+  const createAktualCount = buildAktualRows(
+    state.penetapanList,
+    state.kesanggupanList,
+    state.pesananList,
+    state.utAbdList,
+    state.aktualList
+  ).filter((a) => a.status === 'Create Aktual').length;
+  if (createAktualCount > 0) {
+    items.push({
+      title: `${createAktualCount} Aktual perlu diisi`,
+      desc: 'Klik untuk membuka UT & ABD Done yang menunggu rekonsiliasi BOQ Aktual.',
+      action: 'open-aktual'
+    });
+  }
   const nonActive = state.mitraData?.meta?.nonActiveCount || 0;
   if (nonActive > 0) {
     items.push({
@@ -300,16 +474,224 @@ function buildNotifications() {
 }
 
 function statusPillHtml(status) {
+  if (status === 'Create Penetapan') return `<span class="badge badge-ok">Create Penetapan</span>`;
   if (status === 'Create Kesanggupan') return `<span class="badge badge-ok">Create Kesanggupan</span>`;
   if (status === 'Create Pesanan') return `<span class="badge badge-ok">Create Pesanan</span>`;
+  if (status === 'Create UT & ABD') return `<span class="badge badge-ok">Create UT &amp; ABD</span>`;
+  if (status === 'Create Aktual') return `<span class="badge badge-ok">Create Aktual</span>`;
   if (status === 'Done') return `<span class="badge badge-done">Done</span>`;
   if (status === 'Cancel') return `<span class="badge badge-alert">Cancel</span>`;
+  if (status === 'Draft Pelimpahan') return `<span class="badge badge-warn">Draft Pelimpahan</span>`;
   if (status === 'Draft Kesanggupan') return `<span class="badge badge-warn">Draft Kesanggupan</span>`;
   if (status === 'Draft Pesanan') return `<span class="badge badge-warn">Draft Pesanan</span>`;
+  if (status === 'Draft UT & ABD') return `<span class="badge badge-warn">Draft UT &amp; ABD</span>`;
+  if (status === 'Draft Aktual') return `<span class="badge badge-warn">Draft Aktual</span>`;
   return `<span class="badge badge-warn">Draft Penetapan</span>`;
 }
 
 function pageMetaForRoute(route) {
+  if (route === 'osp-fo-aktual') {
+    return {
+      docTitle: 'Procurement | List Aktual OSP-FO',
+      title: 'List Aktual',
+      subtitleHtml: 'Rekonsiliasi BOQ Aktual, Tambah/Kurang, Lampiran Rekon &amp; BA Rekon Pekerjaan',
+      searchKey: 'aktual',
+      searchPlaceholder: 'Cari AK, UT, PO, mitra, jenis tagihan',
+      hideTools: false,
+      badgeHtml: ''
+    };
+  }
+  if (route === 'osp-fo-create-aktual') {
+    const requestedUtId = state.aktualEditor?.utId ? normalizeUtAbdId(state.aktualEditor.utId) : '';
+    const existingAkt = requestedUtId
+      ? state.aktualList.find((a) => normalizeUtAbdId(a.utId) === requestedUtId) || null
+      : null;
+    const labelId = existingAkt?.id || (requestedUtId ? formatOspFoId('aktual', requestedUtId) : '-');
+    if (existingAkt && state.aktualEditor?.mode === 'view') {
+      return {
+        docTitle: `Procurement | View Aktual ${labelId}`,
+        title: `Detail Aktual ${labelId}`,
+        subtitleHtml:
+          existingAkt.status === 'Cancel'
+            ? 'Mode View (Hanya Lihat) - Riwayat Rekonsiliasi Aktual (Status Cancel)'
+            : 'Mode View (Hanya Lihat) - BOQ Aktual &amp; Rekonsiliasi Pekerjaan',
+        searchKey: 'aktual',
+        searchPlaceholder: '',
+        hideTools: true,
+        badgeHtml: statusPillHtml(existingAkt.status)
+      };
+    }
+    if (existingAkt && existingAkt.status === 'Cancel') {
+      return {
+        docTitle: `Procurement | Riwayat Aktual ${labelId}`,
+        title: `Detail Aktual ${labelId}`,
+        subtitleHtml: 'Riwayat Rekonsiliasi Aktual (Status Cancel)',
+        searchKey: 'aktual',
+        searchPlaceholder: '',
+        hideTools: true,
+        badgeHtml: statusPillHtml(existingAkt.status)
+      };
+    }
+    if (existingAkt) {
+      return {
+        docTitle: `Procurement | Edit Aktual ${labelId}`,
+        title: `Edit Aktual ${labelId}`,
+        subtitleHtml: 'Pengisian Kuantitas Aktual, Tambah/Kurang &amp; Generate 5 Dokumen PDF',
+        searchKey: 'aktual',
+        searchPlaceholder: '',
+        hideTools: true,
+        badgeHtml: statusPillHtml(existingAkt.status)
+      };
+    }
+    return {
+      docTitle: `Procurement | Create Aktual ${labelId}`,
+      title: `Create Aktual ${labelId}`,
+      subtitleHtml: 'Input Kuantitas Aktual per LOP, Ekstraksi BOQ UT &amp; Generate 5 Dokumen',
+      searchKey: 'aktual',
+      searchPlaceholder: '',
+      hideTools: true,
+      badgeHtml: statusPillHtml('Create Aktual')
+    };
+  }
+  if (route === 'osp-fo-ut-abd') {
+    return {
+      docTitle: 'Procurement | List UT & ABD OSP-FO',
+      title: 'UT & ABD',
+      subtitleHtml: 'Daftar Berita Acara Uji Terima (BAUT) &amp; As-Built Drawing (BA ABD)',
+      searchKey: 'utAbd',
+      searchPlaceholder: 'Cari UT, PO, BAUT, BA ABD, mitra',
+      hideTools: false,
+      badgeHtml: ''
+    };
+  }
+  if (route === 'osp-fo-create-ut-abd') {
+    const requestedUtId = state.utAbdEditor?.utId ? normalizeUtAbdId(state.utAbdEditor.utId) : '';
+    const targetId = state.utAbdEditor?.penetapanId;
+    const targetBatchIndex = Math.max(1, Math.floor(Number(state.utAbdEditor?.batchIndex) || 1));
+    const existingUt = requestedUtId
+      ? state.utAbdList.find((u) => normalizeUtAbdId(u.id) === requestedUtId) || null
+      : targetId !== null && targetId !== undefined
+        ? state.utAbdList.find(
+            (u) =>
+              normalizePenetapanId(u.penetapanId) === normalizePenetapanId(targetId) &&
+              Math.max(1, Math.floor(Number(u.batchIndex) || 1)) === targetBatchIndex
+          ) || null
+        : null;
+    const labelId =
+      existingUt?.id ||
+      requestedUtId ||
+      (targetId ? formatOspFoId('ujiTerima', targetId) : '-');
+    if (existingUt && state.utAbdEditor?.mode === 'view') {
+      return {
+        docTitle: `Procurement | View UT & ABD ${labelId}`,
+        title: `Detail UT & ABD ${labelId}`,
+        subtitleHtml:
+          existingUt.status === 'Cancel'
+            ? 'Mode View (Hanya Lihat) - Riwayat UT &amp; ABD (Status Cancel)'
+            : 'Mode View (Hanya Lihat) - Uji Terima (BAUT) &amp; BA ABD',
+        searchKey: 'utAbd',
+        searchPlaceholder: '',
+        hideTools: true,
+        badgeHtml: statusPillHtml(existingUt.status)
+      };
+    }
+    if (existingUt && existingUt.status === 'Cancel') {
+      return {
+        docTitle: `Procurement | Riwayat UT & ABD ${labelId}`,
+        title: `Detail UT & ABD ${labelId}`,
+        subtitleHtml: 'Riwayat UT &amp; ABD (Status Cancel)',
+        searchKey: 'utAbd',
+        searchPlaceholder: '',
+        hideTools: true,
+        badgeHtml: statusPillHtml(existingUt.status)
+      };
+    }
+    if (existingUt) {
+      return {
+        docTitle: `Procurement | Edit UT & ABD ${labelId}`,
+        title: `Edit UT & ABD ${labelId}`,
+        subtitleHtml: 'Pengelompokan Tanggal Uji Terima, Nomor BAUT &amp; BA ABD',
+        searchKey: 'utAbd',
+        searchPlaceholder: '',
+        hideTools: true,
+        badgeHtml: statusPillHtml(existingUt.status)
+      };
+    }
+    return {
+      docTitle: `Procurement | Create UT & ABD ${labelId}`,
+      title: `Create UT & ABD ${labelId}`,
+      subtitleHtml: 'Atur Keterlambatan per LOP, Opsi DROP/PARSIAL, BAUT &amp; BA ABD',
+      searchKey: 'utAbd',
+      searchPlaceholder: '',
+      hideTools: true,
+      badgeHtml: statusPillHtml('Create UT & ABD')
+    };
+  }
+  if (route === 'osp-fo-pelimpahan') {
+    return {
+      docTitle: 'Procurement | Pelimpahan Mitra OSP-FO',
+      title: 'Pelimpahan Mitra',
+      subtitleHtml: 'Pengajuan Justifikasi Kebutuhan &amp; NDE Pelimpahan sebelum Penetapan Mitra',
+      searchKey: 'pelimpahan',
+      searchPlaceholder: 'Cari ID, ARINA, NDE, atau pekerjaan',
+      hideTools: false,
+      badgeHtml: ''
+    };
+  }
+  if (route === 'osp-fo-create-pelimpahan') {
+    const editingId = state.pelimpahanEditor?.editingId;
+    const existingPlm =
+      editingId !== null && editingId !== undefined
+        ? state.pelimpahanList.find(
+            (p) => normalizePelimpahanId(p.id) === normalizePelimpahanId(editingId)
+          ) || null
+        : null;
+    if (existingPlm && state.pelimpahanEditor?.mode === 'view') {
+      return {
+        docTitle: `Procurement | View Pelimpahan ${existingPlm.id}`,
+        title: `Detail Pelimpahan ${existingPlm.id}`,
+        subtitleHtml:
+          existingPlm.status === 'Cancel'
+            ? 'Mode View (Hanya Lihat) - Riwayat Pelimpahan Mitra (Status Cancel)'
+            : 'Mode View (Hanya Lihat) - Pengajuan Pelimpahan Mitra',
+        searchKey: 'pelimpahan',
+        searchPlaceholder: '',
+        hideTools: true,
+        badgeHtml: statusPillHtml(existingPlm.status)
+      };
+    }
+    if (existingPlm && existingPlm.status === 'Cancel') {
+      return {
+        docTitle: `Procurement | Riwayat Pelimpahan ${existingPlm.id}`,
+        title: `Detail Pelimpahan ${existingPlm.id}`,
+        subtitleHtml: 'Riwayat Pelimpahan Mitra (Status Cancel)',
+        searchKey: 'pelimpahan',
+        searchPlaceholder: '',
+        hideTools: true,
+        badgeHtml: statusPillHtml(existingPlm.status)
+      };
+    }
+    if (existingPlm) {
+      return {
+        docTitle: `Procurement | Edit Pelimpahan ${existingPlm.id}`,
+        title: `Edit Pelimpahan ${existingPlm.id}`,
+        subtitleHtml: 'Form Pengajuan Pelimpahan Mitra (Justifikasi &amp; NDE)',
+        searchKey: 'pelimpahan',
+        searchPlaceholder: '',
+        hideTools: true,
+        badgeHtml: statusPillHtml(existingPlm.status)
+      };
+    }
+    return {
+      docTitle: 'Procurement | Create Pelimpahan Mitra OSP-FO',
+      title: 'Create Pelimpahan',
+      subtitleHtml: 'Input Pengajuan, Justifikasi Kebutuhan, NDE Pelimpahan &amp; BOQ',
+      searchKey: 'pelimpahan',
+      searchPlaceholder: '',
+      hideTools: true,
+      badgeHtml: ''
+    };
+  }
   if (route === 'osp-fo-pesanan') {
     return {
       docTitle: 'Procurement | List Pesanan OSP-FO',
@@ -506,6 +888,18 @@ function pageMetaForRoute(route) {
         badgeHtml: statusPillHtml(existing.status)
       };
     }
+    if (state.penetapanEditor?.pelimpahanId) {
+      const plmId = normalizePelimpahanId(state.penetapanEditor.pelimpahanId);
+      return {
+        docTitle: `Procurement | Create Penetapan dari ${plmId}`,
+        title: `Create Penetapan dari ${plmId}`,
+        subtitleHtml: 'Lengkapi Mitra, Nomor Surat &amp; Tanggal Penetapan dari Pelimpahan Mitra',
+        searchKey: 'penetapan',
+        searchPlaceholder: '',
+        hideTools: true,
+        badgeHtml: statusPillHtml('Create Penetapan')
+      };
+    }
     return {
       docTitle: 'Procurement | Create Penetapan OSP-FO',
       title: 'Create Penetapan',
@@ -591,12 +985,18 @@ function handleExport() {
     payload = getNakerExportPayload(state);
   } else if (state.route === 'pid' && state.pidData) {
     payload = getPidExportPayload(state);
+  } else if (state.route === 'osp-fo-pelimpahan') {
+    payload = getPelimpahanExportPayload(state);
   } else if (state.route === 'osp-fo-penetapan') {
     payload = getPenetapanExportPayload(state);
   } else if (state.route === 'osp-fo-kesanggupan') {
     payload = getKesanggupanExportPayload(state);
   } else if (state.route === 'osp-fo-pesanan') {
     payload = getPesananExportPayload(state);
+  } else if (state.route === 'osp-fo-ut-abd') {
+    payload = getUtAbdExportPayload(state);
+  } else if (state.route === 'osp-fo-aktual') {
+    payload = getAktualExportPayload(state);
   } else if (state.route === 'mitra' && state.mitraData) {
     payload = getMitraExportPayload(state);
   } else if (state.route === 'khs' && state.khsData) {
@@ -696,9 +1096,12 @@ function renderTopbarSection() {
     const val = searchInput.value;
     state.search[searchKey] = val;
     if (
+      state.route === 'osp-fo-pelimpahan' ||
       state.route === 'osp-fo-penetapan' ||
       state.route === 'osp-fo-kesanggupan' ||
-      state.route === 'osp-fo-pesanan'
+      state.route === 'osp-fo-pesanan' ||
+      state.route === 'osp-fo-ut-abd' ||
+      state.route === 'osp-fo-aktual'
     ) {
       renderPage();
       return;
@@ -753,6 +1156,14 @@ function renderTopbarSection() {
           pageSize: 100
         };
         navigate('pid');
+      } else if (action === 'open-pelimpahan') {
+        state.pelimpahanFilters = { id: '', uraian: '', surat: '', branch: '', status: 'Draft Pelimpahan' };
+        state.ospFoMenuOpen = true;
+        navigate('osp-fo-pelimpahan');
+      } else if (action === 'open-penetapan-create') {
+        state.penetapanFilters = { id: '', mitra: '', uraian: '', surat: '', branch: '', status: 'Create Penetapan' };
+        state.ospFoMenuOpen = true;
+        navigate('osp-fo-penetapan');
       } else if (action === 'open-penetapan') {
         state.penetapanFilters = { id: '', mitra: '', uraian: '', surat: '', branch: '', status: 'Draft Penetapan' };
         state.ospFoMenuOpen = true;
@@ -765,6 +1176,14 @@ function renderTopbarSection() {
         state.pesananFilters = { id: '', mitra: '', uraian: '', surat: '', branch: '', status: 'Create Pesanan' };
         state.ospFoMenuOpen = true;
         navigate('osp-fo-pesanan');
+      } else if (action === 'open-ut-abd') {
+        state.utAbdFilters = { id: '', mitra: '', uraian: '', surat: '', branch: '', status: 'Create UT & ABD' };
+        state.ospFoMenuOpen = true;
+        navigate('osp-fo-ut-abd');
+      } else if (action === 'open-aktual') {
+        state.aktualFilters = { id: '', mitra: '', uraian: '', jenis: '', branch: '', status: 'Create Aktual' };
+        state.ospFoMenuOpen = true;
+        navigate('osp-fo-aktual');
       } else if (action === 'filter-non-active') {
         state.mitraFilters = { batchKontrak: '', area: '', status: 'Non Active' };
         state.search.mitra = '';
@@ -787,7 +1206,7 @@ const pageCallbacks = {
   updateSubtitle,
   showToast,
   onPidUpdated: (parsed, persisted) => {
-    state.pidData = buildPidDataset(parsed);
+    state.pidData = buildPidDataset(parsed, loadManualPidRecords());
     state.pidFilters = {
       portofolio: '',
       program: '',
@@ -808,7 +1227,7 @@ const pageCallbacks = {
   },
   onPidReset: () => {
     if (builtinPidJson) {
-      state.pidData = buildPidDataset(builtinPidJson);
+      state.pidData = buildPidDataset(builtinPidJson, loadManualPidRecords());
     }
     state.pidFilters = {
       portofolio: '',
@@ -824,22 +1243,126 @@ const pageCallbacks = {
     renderAll();
     showToast('Data PID dikembalikan ke file bawaan (PID_SULBAGSEL.xlsx).');
   },
+  onPidManualAdded: async (input) => {
+    const res = addManualPidRecord(input, state.pidData);
+    if (!res.ok) return res;
+    state.pidData = await rebuildActivePidDataset(builtinPidJson);
+    state.pidFilters = {
+      portofolio: '',
+      program: '',
+      fase: '',
+      status: '',
+      sortKey: 'no',
+      sortDir: 'desc',
+      page: 1,
+      pageSize: state.pidFilters.pageSize || 100
+    };
+    state.search.pid = '';
+    renderAll();
+    showToast(
+      res.persisted
+        ? `PID manual ${res.record.wbs} berhasil ditambahkan.`
+        : `PID manual ${res.record.wbs} ditambahkan di sesi ini (penyimpanan lokal terbatas).`
+    );
+    return res;
+  },
+  onPidManualDeleted: async (record) => {
+    if (!record?.manualId) return;
+    const res = deleteManualPidRecord(record.manualId);
+    if (!res.ok) return;
+    state.pidData = await rebuildActivePidDataset(builtinPidJson);
+    renderAll();
+    showToast(
+      res.persisted
+        ? `PID manual ${record.wbs} berhasil dihapus.`
+        : `PID manual ${record.wbs} dihapus dari sesi ini.`
+    );
+  },
+  openCreatePelimpahan: () => {
+    state.ospFoMenuOpen = true;
+    state.pelimpahanEditor = { mode: 'create', editingId: null };
+    navigate('osp-fo-create-pelimpahan', { preserveEditor: true });
+  },
+  openEditPelimpahan: (id) => {
+    state.ospFoMenuOpen = true;
+    state.pelimpahanEditor = { mode: 'edit', editingId: normalizePelimpahanId(id) };
+    navigate('osp-fo-create-pelimpahan', { preserveEditor: true });
+  },
+  openViewPelimpahan: (id) => {
+    state.ospFoMenuOpen = true;
+    state.pelimpahanEditor = { mode: 'view', editingId: normalizePelimpahanId(id) };
+    navigate('osp-fo-create-pelimpahan', { preserveEditor: true });
+  },
+  onSavePelimpahan: (record) => {
+    const { list, persisted } = upsertPelimpahan(state.pelimpahanList, record);
+    state.pelimpahanList = list;
+    const plmId = normalizePelimpahanId(record.id);
+    if (record.status === 'Done') {
+      clearStageSuppression('penetapan', plmId);
+    }
+    const savedPlm = list.find((p) => normalizePelimpahanId(p.id) === plmId) || record;
+    const syncRes = syncPenetapanFromPelimpahan(state.penetapanList, savedPlm, state.khsData);
+    if (syncRes.changed) {
+      state.penetapanList = syncRes.list;
+    }
+    state.pelimpahanEditor = { mode: 'create', editingId: null };
+    navigate('osp-fo-pelimpahan');
+    const statusLabel = record.status === 'Done' ? 'disimpan (Done)' : 'disimpan sebagai Draft Pelimpahan';
+    const syncSuffix = syncRes.changed ? ' Penetapan terkait ikut disinkronkan.' : '';
+    showToast(
+      persisted
+        ? `Pelimpahan ${plmId} berhasil ${statusLabel}.${syncSuffix}`
+        : `Pelimpahan ${plmId} ${statusLabel} di sesi ini (penyimpanan lokal terbatas).${syncSuffix}`
+    );
+  },
+  onCancelPelimpahan: (id) => {
+    const { list, record, persisted } = cancelPelimpahanById(state.pelimpahanList, id);
+    state.pelimpahanList = list;
+    if (record) {
+      const syncRes = syncPenetapanFromPelimpahan(state.penetapanList, record, state.khsData);
+      if (syncRes.changed) {
+        state.penetapanList = syncRes.list;
+      }
+    }
+    state.pelimpahanEditor = { mode: 'create', editingId: null };
+    navigate('osp-fo-pelimpahan');
+    if (record) {
+      showToast(
+        persisted
+          ? `Pelimpahan ${record.id} telah di-Cancel dan tetap tersimpan sebagai history.`
+          : `Pelimpahan ${record.id} berstatus Cancel pada sesi ini.`
+      );
+    }
+  },
+  onBackToPelimpahanList: () => {
+    state.pelimpahanEditor = { mode: 'create', editingId: null };
+    navigate('osp-fo-pelimpahan');
+  },
+  openCreatePenetapanFromPelimpahan: (pelimpahanId) => {
+    state.ospFoMenuOpen = true;
+    state.penetapanEditor = {
+      mode: 'create',
+      editingId: null,
+      pelimpahanId: normalizePelimpahanId(pelimpahanId)
+    };
+    navigate('osp-fo-create-penetapan', { preserveEditor: true });
+  },
   openCreatePenetapan: () => {
     state.ospFoMenuOpen = true;
-    state.penetapanEditor = { mode: 'create', editingId: null };
+    state.penetapanEditor = { mode: 'create', editingId: null, pelimpahanId: null };
     navigate('osp-fo-create-penetapan', { preserveEditor: true });
   },
   openEditPenetapan: (id) => {
     state.ospFoMenuOpen = true;
-    state.penetapanEditor = { mode: 'edit', editingId: normalizePenetapanId(id) };
+    state.penetapanEditor = { mode: 'edit', editingId: normalizePenetapanId(id), pelimpahanId: null };
     navigate('osp-fo-create-penetapan', { preserveEditor: true });
   },
   openViewPenetapan: (id) => {
     state.ospFoMenuOpen = true;
-    state.penetapanEditor = { mode: 'view', editingId: normalizePenetapanId(id) };
+    state.penetapanEditor = { mode: 'view', editingId: normalizePenetapanId(id), pelimpahanId: null };
     navigate('osp-fo-create-penetapan', { preserveEditor: true });
   },
-  openGeneratePenetapanPdf: (id, versionOverride) => {
+  openGeneratePenetapanPdf: (id, versionOverride, orientOverride) => {
     const targetId = normalizePenetapanId(id);
     const record = state.penetapanList.find((p) => normalizePenetapanId(p.id) === targetId);
     if (!record) return;
@@ -853,8 +1376,12 @@ const pageCallbacks = {
       khsData: state.khsData,
       nakerData: state.nakerData,
       initialVersion: versionOverride || state.lastPdfVersion || 'myta',
+      initialBoqOrientation: orientOverride || state.lastManualBoqOrientation || 'portrait',
       onVersionUsed: (ver) => {
         state.lastPdfVersion = ver;
+      },
+      onBoqOrientationUsed: (orient) => {
+        state.lastManualBoqOrientation = orient === 'landscape' ? 'landscape' : 'portrait';
       },
       onToast: showToast
     });
@@ -873,12 +1400,16 @@ const pageCallbacks = {
       khsData: state.khsData,
       nakerData: state.nakerData,
       lastVersion: state.lastPdfVersion || 'myta',
+      initialBoqOrientation: state.lastManualBoqOrientation || 'portrait',
       onDownloaded: (ver, filename) => {
         state.lastPdfVersion = ver;
         showToast(`Mengunduh ${filename}`);
       },
-      onOpenPreview: (ver) => {
-        pageCallbacks.openGeneratePenetapanPdf(id, ver);
+      onBoqOrientationUsed: (orient) => {
+        state.lastManualBoqOrientation = orient === 'landscape' ? 'landscape' : 'portrait';
+      },
+      onOpenPreview: (ver, orient) => {
+        pageCallbacks.openGeneratePenetapanPdf(id, ver, orient);
       },
       onToast: showToast
     });
@@ -886,9 +1417,15 @@ const pageCallbacks = {
   onSavePenetapan: (record) => {
     const { list, persisted } = upsertPenetapan(state.penetapanList, record);
     state.penetapanList = list;
-    state.penetapanEditor = { mode: 'create', editingId: null };
-    navigate('osp-fo-penetapan');
+    state.penetapanEditor = { mode: 'create', editingId: null, pelimpahanId: null };
     const penId = normalizePenetapanId(record.id);
+    if (record.pelimpahanId) {
+      clearStageSuppression('penetapan', record.pelimpahanId);
+    }
+    if (record.status === 'Done') {
+      clearStageSuppression('kesanggupan', penId);
+    }
+    navigate('osp-fo-penetapan');
     const statusLabel = record.status === 'Done' ? 'disimpan (Done)' : 'disimpan sebagai Draft Penetapan';
     showToast(
       persisted
@@ -899,7 +1436,7 @@ const pageCallbacks = {
   onCancelPenetapan: (id) => {
     const { list, record, persisted } = cancelPenetapanById(state.penetapanList, id);
     state.penetapanList = list;
-    state.penetapanEditor = { mode: 'create', editingId: null };
+    state.penetapanEditor = { mode: 'create', editingId: null, pelimpahanId: null };
     navigate('osp-fo-penetapan');
     if (record) {
       showToast(
@@ -910,11 +1447,116 @@ const pageCallbacks = {
     }
   },
   onBackToPenetapanList: () => {
-    state.penetapanEditor = { mode: 'create', editingId: null };
+    state.penetapanEditor = { mode: 'create', editingId: null, pelimpahanId: null };
     navigate('osp-fo-penetapan');
   },
   onPdfVersionChanged: (ver) => {
     state.lastPdfVersion = ver === 'manual' ? 'manual' : 'myta';
+  },
+  onBoqOrientationChanged: (orient) => {
+    state.lastManualBoqOrientation = orient === 'landscape' ? 'landscape' : 'portrait';
+  },
+  onRequestDeleteOspFoJob: ({
+    sourceStage = '',
+    pelimpahanId = '',
+    penetapanId = '',
+    utId = '',
+    batchIndex = 0,
+    aktualId = '',
+    displayId = '',
+    namaPekerjaan = '',
+    mitra = '-'
+  } = {}) => {
+    const targets = resolveCascadeDeleteTargets(
+      { sourceStage, pelimpahanId, penetapanId, utId, batchIndex, aktualId },
+      {
+        pelimpahanList: state.pelimpahanList,
+        penetapanList: state.penetapanList,
+        kesanggupanList: state.kesanggupanList,
+        pesananList: state.pesananList,
+        utAbdList: state.utAbdList,
+        aktualList: state.aktualList
+      }
+    );
+    const labelId = displayId || aktualId || utId || penetapanId || pelimpahanId || '-';
+    openPinDeleteModal({
+      title: `Hapus Pekerjaan ${labelId}?`,
+      message: targets.scopeMessage,
+      jobTitle: targets.namaPekerjaan !== '-' ? targets.namaPekerjaan : namaPekerjaan || '-',
+      mitra: targets.mitra !== '-' ? targets.mitra : mitra || '-',
+      affectedEntries: targets.affectedEntries,
+      expectedPin: OSP_FO_DELETE_PIN,
+      onConfirm: async () => {
+        const res = await executeCascadeDelete(targets, {
+          pelimpahanList: state.pelimpahanList,
+          penetapanList: state.penetapanList,
+          kesanggupanList: state.kesanggupanList,
+          pesananList: state.pesananList,
+          utAbdList: state.utAbdList,
+          aktualList: state.aktualList
+        });
+        state.pelimpahanList = res.pelimpahanList;
+        state.penetapanList = res.penetapanList;
+        state.kesanggupanList = res.kesanggupanList;
+        state.pesananList = res.pesananList;
+        state.utAbdList = res.utAbdList;
+        state.aktualList = res.aktualList;
+
+        if (
+          targets.deleteLevels.pelimpahan &&
+          state.pelimpahanEditor?.editingId &&
+          targets.linkedPelimpahanIds.has(normalizePelimpahanId(state.pelimpahanEditor.editingId))
+        ) {
+          state.pelimpahanEditor = { mode: 'create', editingId: null };
+        }
+        if (
+          targets.deleteLevels.penetapan &&
+          ((state.penetapanEditor?.editingId &&
+            targets.linkedPenetapanIds.has(normalizePenetapanId(state.penetapanEditor.editingId))) ||
+            (state.penetapanEditor?.pelimpahanId &&
+              targets.linkedPelimpahanIds.has(normalizePelimpahanId(state.penetapanEditor.pelimpahanId))))
+        ) {
+          state.penetapanEditor = { mode: 'create', editingId: null, pelimpahanId: null };
+        }
+        if (
+          targets.deleteLevels.kesanggupan &&
+          state.kesanggupanEditor?.penetapanId &&
+          targets.linkedPenetapanIds.has(normalizePenetapanId(state.kesanggupanEditor.penetapanId))
+        ) {
+          state.kesanggupanEditor = { mode: 'create', penetapanId: null };
+        }
+        if (
+          targets.deleteLevels.pesanan &&
+          state.pesananEditor?.penetapanId &&
+          targets.linkedPenetapanIds.has(normalizePenetapanId(state.pesananEditor.penetapanId))
+        ) {
+          state.pesananEditor = { mode: 'create', penetapanId: null };
+        }
+        if (targets.deleteLevels.utAbd && state.utAbdEditor) {
+          const edUtNorm = state.utAbdEditor.utId ? normalizeUtAbdId(state.utAbdEditor.utId) : '';
+          const edPenNorm = state.utAbdEditor.penetapanId ? normalizePenetapanId(state.utAbdEditor.penetapanId) : '';
+          const fullUtReset = !targets.isPartialUtBatch && edPenNorm && targets.linkedPenetapanIds.has(edPenNorm);
+          const targetedUtReset = edUtNorm && targets.targetUtIds.has(edUtNorm);
+          if (fullUtReset || targetedUtReset) {
+            state.utAbdEditor = { mode: 'create', utId: null, penetapanId: null, batchIndex: 1, parentUtId: '' };
+          }
+        }
+        if (targets.deleteLevels.aktual && state.aktualEditor?.utId) {
+          const edAktUtNorm = normalizeUtAbdId(state.aktualEditor.utId);
+          if (targets.targetAktualUtIds.has(edAktUtNorm)) {
+            state.aktualEditor = { mode: 'create', utId: null, penetapanId: null };
+          }
+        }
+
+        renderAll();
+        const deletedSummary = targets.affectedEntries.map((e) => e.id).join(', ') || labelId;
+        showToast(
+          res.persisted
+            ? `Pekerjaan berhasil dihapus dari ${deletedSummary}.`
+            : `Pekerjaan dihapus dari ${deletedSummary} pada sesi ini (penyimpanan lokal terbatas).`
+        );
+      }
+    });
   },
   openCreateKesanggupan: (penetapanId) => {
     state.ospFoMenuOpen = true;
@@ -964,6 +1606,9 @@ const pageCallbacks = {
   onSaveKesanggupan: (record) => {
     const { list, persisted } = upsertKesanggupan(state.kesanggupanList, record);
     state.kesanggupanList = list;
+    if (record.status === 'Done') {
+      clearStageSuppression('pesanan', record.penetapanId);
+    }
     state.kesanggupanEditor = { mode: 'create', penetapanId: null };
     navigate('osp-fo-kesanggupan');
     const ksgId = formatOspFoId('kesanggupan', record.penetapanId);
@@ -1007,7 +1652,7 @@ const pageCallbacks = {
     state.pesananEditor = { mode: 'view', penetapanId: normalizePenetapanId(penetapanId) };
     navigate('osp-fo-create-pesanan', { preserveEditor: true });
   },
-  openGeneratePesananPdf: (penetapanId, versionOverride) => {
+  openGeneratePesananPdf: (penetapanId, versionOverride, orientOverride) => {
     const idStr = normalizePenetapanId(penetapanId);
     const existingPsn = state.pesananList.find((p) => normalizePenetapanId(p.penetapanId) === idStr) || null;
     const kesanggupan =
@@ -1032,8 +1677,12 @@ const pageCallbacks = {
       khsData: state.khsData,
       nakerData: state.nakerData,
       initialVersion: versionOverride || state.lastPdfVersion || 'myta',
+      initialBoqOrientation: orientOverride || state.lastManualBoqOrientation || 'portrait',
       onVersionUsed: (ver) => {
         state.lastPdfVersion = ver;
+      },
+      onBoqOrientationUsed: (orient) => {
+        state.lastManualBoqOrientation = orient === 'landscape' ? 'landscape' : 'portrait';
       },
       onToast: showToast
     });
@@ -1041,6 +1690,9 @@ const pageCallbacks = {
   onSavePesanan: (record) => {
     const { list, persisted } = upsertPesanan(state.pesananList, record);
     state.pesananList = list;
+    if (record.status === 'Done') {
+      clearStageSuppression('ut-abd', record.penetapanId);
+    }
     state.pesananEditor = { mode: 'create', penetapanId: null };
     navigate('osp-fo-pesanan');
     const spId = formatOspFoId('pesanan', record.penetapanId);
@@ -1068,6 +1720,249 @@ const pageCallbacks = {
   onBackToPesananList: () => {
     state.pesananEditor = { mode: 'create', penetapanId: null };
     navigate('osp-fo-pesanan');
+  },
+  openCreateUtAbd: (arg) => {
+    const info = typeof arg === 'object' && arg !== null ? arg : { penetapanId: arg };
+    state.ospFoMenuOpen = true;
+    state.utAbdEditor = {
+      mode: 'create',
+      utId: info.utId ? normalizeUtAbdId(info.utId) : null,
+      penetapanId: info.penetapanId ? normalizePenetapanId(info.penetapanId) : null,
+      batchIndex: Math.max(1, Math.floor(Number(info.batchIndex) || 1)),
+      parentUtId: info.parentUtId ? normalizeUtAbdId(info.parentUtId) : ''
+    };
+    navigate('osp-fo-create-ut-abd', { preserveEditor: true });
+  },
+  openEditUtAbd: (arg) => {
+    const info = typeof arg === 'object' && arg !== null ? arg : { penetapanId: arg };
+    state.ospFoMenuOpen = true;
+    state.utAbdEditor = {
+      mode: 'edit',
+      utId: info.utId ? normalizeUtAbdId(info.utId) : null,
+      penetapanId: info.penetapanId ? normalizePenetapanId(info.penetapanId) : null,
+      batchIndex: Math.max(1, Math.floor(Number(info.batchIndex) || 1)),
+      parentUtId: info.parentUtId ? normalizeUtAbdId(info.parentUtId) : ''
+    };
+    navigate('osp-fo-create-ut-abd', { preserveEditor: true });
+  },
+  openViewUtAbd: (arg) => {
+    const info = typeof arg === 'object' && arg !== null ? arg : { penetapanId: arg };
+    state.ospFoMenuOpen = true;
+    state.utAbdEditor = {
+      mode: 'view',
+      utId: info.utId ? normalizeUtAbdId(info.utId) : null,
+      penetapanId: info.penetapanId ? normalizePenetapanId(info.penetapanId) : null,
+      batchIndex: Math.max(1, Math.floor(Number(info.batchIndex) || 1)),
+      parentUtId: info.parentUtId ? normalizeUtAbdId(info.parentUtId) : ''
+    };
+    navigate('osp-fo-create-ut-abd', { preserveEditor: true });
+  },
+  openGenerateUtAbdModal: (arg, initialDocKey = 'baut-0') => {
+    const info = typeof arg === 'object' && arg !== null ? arg : { penetapanId: arg };
+    const reqUtId = info.utId ? normalizeUtAbdId(info.utId) : '';
+    const reqBatch = Math.max(1, Math.floor(Number(info.batchIndex) || 1));
+    const existingUt = reqUtId
+      ? state.utAbdList.find((u) => normalizeUtAbdId(u.id) === reqUtId) || null
+      : info.penetapanId
+        ? state.utAbdList.find(
+            (u) =>
+              normalizePenetapanId(u.penetapanId) === normalizePenetapanId(info.penetapanId) &&
+              Math.max(1, Math.floor(Number(u.batchIndex) || 1)) === reqBatch
+          ) || null
+        : null;
+    const idStr = normalizePenetapanId(info.penetapanId || existingUt?.penetapanId || '');
+    const pesanan =
+      state.pesananList.find((p) => normalizePenetapanId(p.penetapanId) === idStr) ||
+      existingUt?.pesananSnapshot ||
+      null;
+    const kesanggupan =
+      state.kesanggupanList.find((k) => normalizePenetapanId(k.penetapanId) === idStr) ||
+      existingUt?.kesanggupanSnapshot ||
+      pesanan?.kesanggupanSnapshot ||
+      null;
+    const penetapan =
+      state.penetapanList.find((p) => normalizePenetapanId(p.id) === idStr) ||
+      existingUt?.penetapanSnapshot ||
+      pesanan?.penetapanSnapshot ||
+      kesanggupan?.penetapanSnapshot ||
+      null;
+    if (!penetapan) return;
+    const mitraKey = String(penetapan.mitra || '').trim().toUpperCase();
+    const mitra = (state.mitraData?.items || []).find(
+      (m) => String(m.nama || '').trim().toUpperCase() === mitraKey
+    ) || null;
+    openUtAbdGenerateModal({
+      utAbd: existingUt,
+      pesanan,
+      kesanggupan,
+      penetapan,
+      mitra,
+      nakerData: state.nakerData,
+      initialDocKey,
+      onToast: showToast
+    });
+  },
+  onSaveUtAbd: (record) => {
+    const { list, record: savedUt, persisted } = upsertUtAbd(state.utAbdList, record);
+    state.utAbdList = list;
+    if (savedUt.status === 'Done') {
+      clearStageSuppression('aktual', savedUt.id);
+      const hasParsial =
+        (savedUt.parsialCount || 0) > 0 ||
+        (Array.isArray(savedUt.lopItems) && savedUt.lopItems.some((l) => l.status === 'parsial'));
+      if (hasParsial) {
+        const nextIdx = Math.max(1, Math.floor(Number(savedUt.batchIndex) || 1)) + 1;
+        clearStageSuppression('ut-abd', `${normalizePenetapanId(savedUt.penetapanId)}::B${nextIdx}`);
+      }
+    }
+    state.utAbdEditor = { mode: 'create', utId: null, penetapanId: null, batchIndex: 1, parentUtId: '' };
+    navigate('osp-fo-ut-abd');
+    const utId = savedUt?.id || formatOspFoId('ujiTerima', record.penetapanId);
+    const statusLabel = record.status === 'Done' ? 'disimpan (Done)' : 'disimpan sebagai Draft UT & ABD';
+    showToast(
+      persisted
+        ? `UT & ABD ${utId} berhasil ${statusLabel}.`
+        : `UT & ABD ${utId} ${statusLabel} di sesi ini (penyimpanan lokal terbatas).`
+    );
+  },
+  onCancelUtAbd: (utIdOrPenId) => {
+    const { list, record, persisted } = cancelUtAbdById(state.utAbdList, utIdOrPenId);
+    state.utAbdList = list;
+    state.utAbdEditor = { mode: 'create', utId: null, penetapanId: null, batchIndex: 1, parentUtId: '' };
+    navigate('osp-fo-ut-abd');
+    if (record) {
+      const utId = record.id || formatOspFoId('ujiTerima', record.penetapanId);
+      showToast(
+        persisted
+          ? `UT & ABD ${utId} telah di-Cancel dan tetap tersimpan sebagai history.`
+          : `UT & ABD ${utId} berstatus Cancel pada sesi ini.`
+      );
+    }
+  },
+  onBackToUtAbdList: () => {
+    state.utAbdEditor = { mode: 'create', utId: null, penetapanId: null, batchIndex: 1, parentUtId: '' };
+    navigate('osp-fo-ut-abd');
+  },
+  openCreateAktual: ({ utId, penetapanId } = {}) => {
+    state.ospFoMenuOpen = true;
+    state.aktualEditor = {
+      mode: 'create',
+      utId: utId ? normalizeUtAbdId(utId) : null,
+      penetapanId: penetapanId ? normalizePenetapanId(penetapanId) : null
+    };
+    navigate('osp-fo-create-aktual', { preserveEditor: true });
+  },
+  openEditAktual: ({ utId, penetapanId } = {}) => {
+    state.ospFoMenuOpen = true;
+    state.aktualEditor = {
+      mode: 'edit',
+      utId: utId ? normalizeUtAbdId(utId) : null,
+      penetapanId: penetapanId ? normalizePenetapanId(penetapanId) : null
+    };
+    navigate('osp-fo-create-aktual', { preserveEditor: true });
+  },
+  openViewAktual: ({ utId, penetapanId } = {}) => {
+    state.ospFoMenuOpen = true;
+    state.aktualEditor = {
+      mode: 'view',
+      utId: utId ? normalizeUtAbdId(utId) : null,
+      penetapanId: penetapanId ? normalizePenetapanId(penetapanId) : null
+    };
+    navigate('osp-fo-create-aktual', { preserveEditor: true });
+  },
+  openGenerateAktualModal: ({ utId, penetapanId } = {}, initialDocKey = 'ba-rekon') => {
+    const reqUtId = utId ? normalizeUtAbdId(utId) : '';
+    const existingAkt = reqUtId
+      ? state.aktualList.find((a) => normalizeUtAbdId(a.utId) === reqUtId) || null
+      : null;
+    const utAbd = reqUtId
+      ? state.utAbdList.find((u) => normalizeUtAbdId(u.id) === reqUtId) || existingAkt?.utAbdSnapshot || null
+      : null;
+    const idStr = normalizePenetapanId(
+      penetapanId || utAbd?.penetapanId || existingAkt?.penetapanId || ''
+    );
+    const pesanan =
+      state.pesananList.find((p) => normalizePenetapanId(p.penetapanId) === idStr) ||
+      existingAkt?.pesananSnapshot ||
+      utAbd?.pesananSnapshot ||
+      null;
+    const kesanggupan =
+      state.kesanggupanList.find((k) => normalizePenetapanId(k.penetapanId) === idStr) ||
+      existingAkt?.kesanggupanSnapshot ||
+      utAbd?.kesanggupanSnapshot ||
+      pesanan?.kesanggupanSnapshot ||
+      null;
+    const penetapan =
+      state.penetapanList.find((p) => normalizePenetapanId(p.id) === idStr) ||
+      existingAkt?.penetapanSnapshot ||
+      utAbd?.penetapanSnapshot ||
+      pesanan?.penetapanSnapshot ||
+      kesanggupan?.penetapanSnapshot ||
+      null;
+    if (!penetapan || !utAbd) return;
+    const mitraKey = String(penetapan.mitra || '').trim().toUpperCase();
+    const mitra = (state.mitraData?.items || []).find(
+      (m) => String(m.nama || '').trim().toUpperCase() === mitraKey
+    ) || null;
+    openAktualGenerateModal({
+      aktual: existingAkt,
+      utAbd,
+      utAbdList: state.utAbdList,
+      pesanan,
+      kesanggupan,
+      penetapan,
+      mitra,
+      khsData: state.khsData,
+      nakerData: state.nakerData,
+      initialDocKey,
+      initialBoqAktualOrientation: state.lastAktualBoqOrientation || 'portrait',
+      initialBoqTkOrientation: state.lastAktualTkOrientation || 'landscape',
+      onOrientationChanged: (docType, orient) => {
+        if (docType === 'boq-aktual') {
+          state.lastAktualBoqOrientation = orient === 'landscape' ? 'landscape' : 'portrait';
+        } else if (docType === 'boq-tk') {
+          state.lastAktualTkOrientation = orient === 'portrait' ? 'portrait' : 'landscape';
+        }
+      },
+      onToast: showToast
+    });
+  },
+  onSaveAktual: (record) => {
+    const { list, record: savedAkt, persisted } = upsertAktual(state.aktualList, record);
+    state.aktualList = list;
+    state.aktualEditor = { mode: 'create', utId: null, penetapanId: null };
+    navigate('osp-fo-aktual');
+    const akId = savedAkt?.id || formatOspFoId('aktual', record.utId || record.penetapanId);
+    const statusLabel = record.status === 'Done' ? 'disimpan (Done)' : 'disimpan sebagai Draft Aktual';
+    showToast(
+      persisted
+        ? `Aktual ${akId} berhasil ${statusLabel}.`
+        : `Aktual ${akId} ${statusLabel} di sesi ini (penyimpanan lokal terbatas).`
+    );
+  },
+  onCancelAktual: (utIdOrAktId) => {
+    const { list, record, persisted } = cancelAktualById(state.aktualList, utIdOrAktId);
+    state.aktualList = list;
+    state.aktualEditor = { mode: 'create', utId: null, penetapanId: null };
+    navigate('osp-fo-aktual');
+    if (record) {
+      showToast(
+        persisted
+          ? `Aktual ${record.id} telah di-Cancel dan tetap tersimpan sebagai history.`
+          : `Aktual ${record.id} berstatus Cancel pada sesi ini.`
+      );
+    }
+  },
+  onBackToAktualList: () => {
+    state.aktualEditor = { mode: 'create', utId: null, penetapanId: null };
+    navigate('osp-fo-aktual');
+  },
+  onAktualOrientationChanged: (docType, orient) => {
+    if (docType === 'boq-aktual') {
+      state.lastAktualBoqOrientation = orient === 'landscape' ? 'landscape' : 'portrait';
+    } else if (docType === 'boq-tk') {
+      state.lastAktualTkOrientation = orient === 'portrait' ? 'portrait' : 'landscape';
+    }
   },
   onMitraUpdated: (updatedMitra, previousNama = '') => {
     if (!state.mitraData) return;
@@ -1119,6 +2014,38 @@ const pageCallbacks = {
           return rec;
         });
         if (psnChanged) savePesananList(state.pesananList);
+
+        let utChanged = false;
+        state.utAbdList = state.utAbdList.map((rec) => {
+          if (
+            rec.penetapanSnapshot &&
+            String(rec.penetapanSnapshot.mitra || '').trim().toUpperCase() === prevKey
+          ) {
+            utChanged = true;
+            return {
+              ...rec,
+              penetapanSnapshot: { ...rec.penetapanSnapshot, mitra: nextNama }
+            };
+          }
+          return rec;
+        });
+        if (utChanged) saveUtAbdList(state.utAbdList);
+
+        let aktChanged = false;
+        state.aktualList = state.aktualList.map((rec) => {
+          if (
+            rec.penetapanSnapshot &&
+            String(rec.penetapanSnapshot.mitra || '').trim().toUpperCase() === prevKey
+          ) {
+            aktChanged = true;
+            return {
+              ...rec,
+              penetapanSnapshot: { ...rec.penetapanSnapshot, mitra: nextNama }
+            };
+          }
+          return rec;
+        });
+        if (aktChanged) saveAktualList(state.aktualList);
       }
       renderAll();
     }
@@ -1209,6 +2136,10 @@ const pageCallbacks = {
   },
   onKhsChanged: () => {
     if (state.khsData) {
+      state.pelimpahanList = state.pelimpahanList.map((item) =>
+        recomputePelimpahanSummary(item, state.khsData)
+      );
+      savePelimpahanList(state.pelimpahanList);
       state.penetapanList = state.penetapanList.map((item) =>
         recomputeRecordSummary(item, state.khsData)
       );
@@ -1218,6 +2149,10 @@ const pageCallbacks = {
   },
   onKhsPricesUpdated: () => {
     if (!state.khsData) return;
+    state.pelimpahanList = state.pelimpahanList.map((item) =>
+      recomputePelimpahanSummary(item, state.khsData)
+    );
+    savePelimpahanList(state.pelimpahanList);
     state.penetapanList = state.penetapanList.map((item) =>
       recomputeRecordSummary(item, state.khsData)
     );
@@ -1229,6 +2164,10 @@ const pageCallbacks = {
     if (!base) return;
     state.khsData.sheets = JSON.parse(JSON.stringify(builtinKhsSheets));
     await applyKhsOverrides(state.khsData);
+    state.pelimpahanList = state.pelimpahanList.map((item) =>
+      recomputePelimpahanSummary(item, state.khsData)
+    );
+    savePelimpahanList(state.pelimpahanList);
     state.penetapanList = state.penetapanList.map((item) =>
       recomputeRecordSummary(item, state.khsData)
     );
@@ -1241,11 +2180,17 @@ function renderPage() {
   if (state.route !== 'khs') {
     destroyKhsPageResources();
   }
+  if (state.route !== 'osp-fo-pelimpahan') {
+    destroyPelimpahanActionMenu();
+  }
+  if (state.route !== 'osp-fo-create-pelimpahan') {
+    destroyPelimpahanFormResources();
+  }
   if (state.route !== 'osp-fo-penetapan') {
     destroyPenetapanActionMenu();
   }
   if (state.route !== 'osp-fo-create-penetapan') {
-    destroyPenetapanSuggestPopover();
+    destroyPenetapanFormResources();
   }
   if (state.route !== 'osp-fo-kesanggupan') {
     destroyKesanggupanActionMenu();
@@ -1258,6 +2203,18 @@ function renderPage() {
   }
   if (state.route !== 'osp-fo-create-pesanan') {
     destroyPesananFormResources();
+  }
+  if (state.route !== 'osp-fo-ut-abd') {
+    destroyUtAbdActionMenu();
+  }
+  if (state.route !== 'osp-fo-create-ut-abd') {
+    destroyUtAbdFormResources();
+  }
+  if (state.route !== 'osp-fo-aktual') {
+    destroyAktualActionMenu();
+  }
+  if (state.route !== 'osp-fo-create-aktual') {
+    destroyAktualFormResources();
   }
 
   if (state.loading) {
@@ -1282,6 +2239,10 @@ function renderPage() {
     renderNakerPage(mainEl, state, pageCallbacks);
   } else if (state.route === 'pid') {
     renderPidPage(mainEl, state, pageCallbacks);
+  } else if (state.route === 'osp-fo-pelimpahan') {
+    renderPelimpahanListPage(mainEl, state, pageCallbacks);
+  } else if (state.route === 'osp-fo-create-pelimpahan') {
+    renderPelimpahanFormPage(mainEl, state, pageCallbacks);
   } else if (state.route === 'osp-fo-penetapan') {
     renderPenetapanListPage(mainEl, state, pageCallbacks);
   } else if (state.route === 'osp-fo-create-penetapan') {
@@ -1294,6 +2255,14 @@ function renderPage() {
     renderPesananListPage(mainEl, state, pageCallbacks);
   } else if (state.route === 'osp-fo-create-pesanan') {
     renderPesananFormPage(mainEl, state, pageCallbacks);
+  } else if (state.route === 'osp-fo-ut-abd') {
+    renderUtAbdListPage(mainEl, state, pageCallbacks);
+  } else if (state.route === 'osp-fo-create-ut-abd') {
+    renderUtAbdFormPage(mainEl, state, pageCallbacks);
+  } else if (state.route === 'osp-fo-aktual') {
+    renderAktualListPage(mainEl, state, pageCallbacks);
+  } else if (state.route === 'osp-fo-create-aktual') {
+    renderAktualFormPage(mainEl, state, pageCallbacks);
   } else if (state.route === 'mitra') {
     renderMitraPage(mainEl, state, pageCallbacks);
   } else if (state.route === 'khs') {
@@ -1314,11 +2283,17 @@ function navigate(route, options = {}) {
   if (target !== 'khs') {
     destroyKhsPageResources();
   }
+  if (target !== 'osp-fo-pelimpahan') {
+    destroyPelimpahanActionMenu();
+  }
+  if (target !== 'osp-fo-create-pelimpahan') {
+    destroyPelimpahanFormResources();
+  }
   if (target !== 'osp-fo-penetapan') {
     destroyPenetapanActionMenu();
   }
   if (target !== 'osp-fo-create-penetapan') {
-    destroyPenetapanSuggestPopover();
+    destroyPenetapanFormResources();
   }
   if (target !== 'osp-fo-kesanggupan') {
     destroyKesanggupanActionMenu();
@@ -1332,8 +2307,23 @@ function navigate(route, options = {}) {
   if (target !== 'osp-fo-create-pesanan') {
     destroyPesananFormResources();
   }
+  if (target !== 'osp-fo-ut-abd') {
+    destroyUtAbdActionMenu();
+  }
+  if (target !== 'osp-fo-create-ut-abd') {
+    destroyUtAbdFormResources();
+  }
+  if (target !== 'osp-fo-aktual') {
+    destroyAktualActionMenu();
+  }
+  if (target !== 'osp-fo-create-aktual') {
+    destroyAktualFormResources();
+  }
+  if (target === 'osp-fo-create-pelimpahan' && !options.preserveEditor) {
+    state.pelimpahanEditor = { mode: 'create', editingId: null };
+  }
   if (target === 'osp-fo-create-penetapan' && !options.preserveEditor) {
-    state.penetapanEditor = { mode: 'create', editingId: null };
+    state.penetapanEditor = { mode: 'create', editingId: null, pelimpahanId: null };
   }
   if (target === 'osp-fo-create-kesanggupan' && !options.preserveEditor) {
     state.kesanggupanEditor = { mode: 'create', penetapanId: null };
@@ -1341,13 +2331,25 @@ function navigate(route, options = {}) {
   if (target === 'osp-fo-create-pesanan' && !options.preserveEditor) {
     state.pesananEditor = { mode: 'create', penetapanId: null };
   }
+  if (target === 'osp-fo-create-ut-abd' && !options.preserveEditor) {
+    state.utAbdEditor = { mode: 'create', utId: null, penetapanId: null, batchIndex: 1, parentUtId: '' };
+  }
+  if (target === 'osp-fo-create-aktual' && !options.preserveEditor) {
+    state.aktualEditor = { mode: 'create', utId: null, penetapanId: null };
+  }
   if (
+    target === 'osp-fo-pelimpahan' ||
+    target === 'osp-fo-create-pelimpahan' ||
     target === 'osp-fo-penetapan' ||
     target === 'osp-fo-create-penetapan' ||
     target === 'osp-fo-kesanggupan' ||
     target === 'osp-fo-create-kesanggupan' ||
     target === 'osp-fo-pesanan' ||
-    target === 'osp-fo-create-pesanan'
+    target === 'osp-fo-create-pesanan' ||
+    target === 'osp-fo-ut-abd' ||
+    target === 'osp-fo-create-ut-abd' ||
+    target === 'osp-fo-aktual' ||
+    target === 'osp-fo-create-aktual'
   ) {
     state.ospFoMenuOpen = true;
   }
@@ -1387,9 +2389,12 @@ async function loadData() {
     state.nakerData = await nakerRes.json();
     applyNakerOverrides(state.nakerData);
     state.sapData = await sapRes.json();
+    state.pelimpahanList = loadPelimpahanList(state.khsData);
     state.penetapanList = loadPenetapanList(state.khsData);
     state.kesanggupanList = loadKesanggupanList();
     state.pesananList = loadPesananList();
+    state.utAbdList = loadUtAbdList();
+    state.aktualList = loadAktualList();
     state.loading = false;
     renderAll();
   } catch (err) {
@@ -1419,18 +2424,24 @@ document.addEventListener('click', (event) => {
 document.addEventListener('keydown', (event) => {
   if (event.key === 'Escape') {
     closeAllPopovers();
+    destroyPelimpahanActionMenu();
     destroyPenetapanSuggestPopover();
     destroyPenetapanActionMenu();
     destroyKesanggupanActionMenu();
     destroyPesananActionMenu();
+    destroyUtAbdActionMenu();
+    destroyAktualActionMenu();
   }
 });
 
 window.addEventListener('hashchange', () => {
   const next = readRouteFromHash();
   if (next !== state.route) {
+    if (next === 'osp-fo-create-pelimpahan') {
+      state.pelimpahanEditor = { mode: 'create', editingId: null };
+    }
     if (next === 'osp-fo-create-penetapan') {
-      state.penetapanEditor = { mode: 'create', editingId: null };
+      state.penetapanEditor = { mode: 'create', editingId: null, pelimpahanId: null };
     }
     if (next === 'osp-fo-create-kesanggupan') {
       state.kesanggupanEditor = { mode: 'create', penetapanId: null };
@@ -1438,13 +2449,25 @@ window.addEventListener('hashchange', () => {
     if (next === 'osp-fo-create-pesanan') {
       state.pesananEditor = { mode: 'create', penetapanId: null };
     }
+    if (next === 'osp-fo-create-ut-abd') {
+      state.utAbdEditor = { mode: 'create', utId: null, penetapanId: null, batchIndex: 1, parentUtId: '' };
+    }
+    if (next === 'osp-fo-create-aktual') {
+      state.aktualEditor = { mode: 'create', utId: null, penetapanId: null };
+    }
     if (
+      next === 'osp-fo-pelimpahan' ||
+      next === 'osp-fo-create-pelimpahan' ||
       next === 'osp-fo-penetapan' ||
       next === 'osp-fo-create-penetapan' ||
       next === 'osp-fo-kesanggupan' ||
       next === 'osp-fo-create-kesanggupan' ||
       next === 'osp-fo-pesanan' ||
-      next === 'osp-fo-create-pesanan'
+      next === 'osp-fo-create-pesanan' ||
+      next === 'osp-fo-ut-abd' ||
+      next === 'osp-fo-create-ut-abd' ||
+      next === 'osp-fo-aktual' ||
+      next === 'osp-fo-create-aktual'
     ) {
       state.ospFoMenuOpen = true;
     }

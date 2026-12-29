@@ -2,11 +2,12 @@ import { escapeHtml } from '../utils/format.js';
 import { iconSpan } from './icons.js';
 
 const OSP_FO_SUBMENUS = [
+  { route: 'osp-fo-pelimpahan', label: 'Pelimpahan Mitra', active: true },
   { route: 'osp-fo-penetapan', label: 'Penetapan', active: true },
   { route: 'osp-fo-kesanggupan', label: 'Kesanggupan', active: true },
   { route: 'osp-fo-pesanan', label: 'Pesanan', active: true },
-  { label: 'Uji Terima', active: false },
-  { label: 'Aktual', active: false },
+  { route: 'osp-fo-ut-abd', label: 'UT & ABD', active: true },
+  { route: 'osp-fo-aktual', label: 'Aktual', active: true },
   { label: 'Material', active: false },
   { label: 'QC Material', title: 'Quality Check Material (Segera hadir)', active: false },
   { label: 'NPK', title: 'NPK (Segera hadir)', active: false },
@@ -38,10 +39,14 @@ function renderNavLink(item, route) {
 }
 
 function renderNavBody({ route, mitraCount, nakerCount, khsCount, pidMeta, sapMeta, theme, ospFoMenuOpen, isDrawer = false }) {
+  const isPelimpahanActive = route === 'osp-fo-pelimpahan' || route === 'osp-fo-create-pelimpahan';
   const isPenetapanActive = route === 'osp-fo-penetapan' || route === 'osp-fo-create-penetapan';
   const isKesanggupanActive = route === 'osp-fo-kesanggupan' || route === 'osp-fo-create-kesanggupan';
   const isPesananActive = route === 'osp-fo-pesanan' || route === 'osp-fo-create-pesanan';
-  const isOspFoActive = isPenetapanActive || isKesanggupanActive || isPesananActive;
+  const isUtAbdActive = route === 'osp-fo-ut-abd' || route === 'osp-fo-create-ut-abd';
+  const isAktualActive = route === 'osp-fo-aktual' || route === 'osp-fo-create-aktual';
+  const isOspFoActive =
+    isPelimpahanActive || isPenetapanActive || isKesanggupanActive || isPesananActive || isUtAbdActive || isAktualActive;
   const submenuId = isDrawer ? 'drawer-ospfo-submenu' : 'desktop-ospfo-submenu';
   const pidSource = pidMeta?.sourceFile || 'PID_SULBAGSEL.xlsx';
   const pidTotal = pidMeta?.total || 0;
@@ -51,9 +56,12 @@ function renderNavBody({ route, mitraCount, nakerCount, khsCount, pidMeta, sapMe
   const ospFoSubLinks = OSP_FO_SUBMENUS.map((sub) => {
     if (sub.active) {
       const isSubActive =
+        (sub.route === 'osp-fo-pelimpahan' && isPelimpahanActive) ||
         (sub.route === 'osp-fo-penetapan' && isPenetapanActive) ||
         (sub.route === 'osp-fo-kesanggupan' && isKesanggupanActive) ||
         (sub.route === 'osp-fo-pesanan' && isPesananActive) ||
+        (sub.route === 'osp-fo-ut-abd' && isUtAbdActive) ||
+        (sub.route === 'osp-fo-aktual' && isAktualActive) ||
         route === sub.route;
       return `
         <a

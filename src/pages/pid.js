@@ -1,5 +1,5 @@
 import { iconSpan } from '../components/icons.js';
-import { openPidDetailModal, openPidUploadModal } from '../components/modal.js';
+import { openAddPidModal, openPidDetailModal, openPidUploadModal } from '../components/modal.js';
 import { renderEmptyState } from '../components/states.js';
 import { escapeHtml, formatNumber } from '../utils/format.js';
 import { clearUploadedPidDataset, PID_COLUMNS } from '../utils/pidStore.js';
@@ -103,7 +103,9 @@ function buildPidRowHtml(rec, index) {
           ${escapeHtml(pidLabel)}
         </button>
       </td>
-      <td class="tabular-nums pid-code-cell">${escapeHtml(rec.wbs || '-')}</td>
+      <td class="tabular-nums pid-code-cell">${escapeHtml(rec.wbs || '-')}${
+        rec.isManual ? ` <span class="badge badge-neutral">Manual</span>` : ''
+      }</td>
       <td class="pid-nama-cell">${escapeHtml(rec.nama || '-')}</td>
       <td>${escapeHtml(rec.portofolio || '-')}</td>
       <td class="tabular-nums pid-kontrak-cell">${escapeHtml(rec.nomorKontrak || '-')}</td>
@@ -223,6 +225,7 @@ export function renderPidPage(container, state, callbacks) {
       <span class="khs-validity-meta">
         Sumber: <strong>${escapeHtml(meta.sourceFile)}</strong> (${escapeHtml(meta.sheetName)})
         ${meta.isUploadedOverride ? `<span class="khs-inline-badge">Update Lokal</span>` : ''}
+        ${meta.manualCount > 0 ? `<span class="khs-inline-badge tabular-nums">+${formatNumber(meta.manualCount)} Manual</span>` : ''}
       </span>
     </div>
 
@@ -238,8 +241,11 @@ export function renderPidPage(container, state, callbacks) {
               ? `<button type="button" class="btn btn-secondary" id="pid-reset-source-btn">${iconSpan('reset')}Reset Bawaan</button>`
               : ''
           }
-          <button type="button" class="btn btn-primary" id="pid-upload-btn">
+          <button type="button" class="btn btn-secondary" id="pid-upload-btn">
             ${iconSpan('upload')}Upload / Update PID
+          </button>
+          <button type="button" class="btn btn-primary" id="pid-add-btn">
+            ${iconSpan('plus')}Tambah PID
           </button>
         </div>
       </div>
@@ -370,7 +376,12 @@ export function renderPidPage(container, state, callbacks) {
       btn.addEventListener('click', () => {
         const rec = pageRows[Number(btn.dataset.pidRowIdx)];
         if (rec) {
-          openPidDetailModal(rec, { onToast: callbacks.showToast });
+          openPidDetailModal(rec, {
+            onToast: callbacks.showToast,
+            onDeleteManualPid: (target) => {
+              callbacks.onPidManualDeleted?.(target);
+            }
+          });
         }
       });
     });
@@ -397,6 +408,13 @@ export function renderPidPage(container, state, callbacks) {
       }
     });
   };
+
+  container.querySelector('#pid-add-btn')?.addEventListener('click', () => {
+    openAddPidModal({
+      pidData: state.pidData,
+      onPidAdd: (input) => callbacks.onPidManualAdded?.(input)
+    });
+  });
 
   container.querySelector('#pid-upload-btn')?.addEventListener('click', () => {
     openPidUploadModal({

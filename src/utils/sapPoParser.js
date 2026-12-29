@@ -269,21 +269,103 @@ function hexToUtf16(hex) {
   return out;
 }
 
+function iterTopLevelDictEntries(dictStr) {
+  const entries = [];
+  if (!dictStr) return entries;
+  let inner = dictStr.trim();
+  if (inner.startsWith('<<') && inner.endsWith('>>')) {
+    inner = inner.slice(2, -2);
+  }
+  let i = 0;
+  const len = inner.length;
+  while (i < len) {
+    while (i < len && inner[i] <= ' ') i += 1;
+    if (i >= len) break;
+    if (inner[i] !== '/') {
+      i += 1;
+      continue;
+    }
+    i += 1;
+    let key = '';
+    while (i < len && inner[i] > ' ' && !'()<>[]{}/%'.includes(inner[i])) {
+      key += inner[i];
+      i += 1;
+    }
+    while (i < len && inner[i] <= ' ') i += 1;
+    if (!key || i >= len) break;
+
+    if (inner[i] === '<' && inner[i + 1] === '<') {
+      const sub = readBalancedDict(inner, i);
+      if (!sub) break;
+      entries.push({ key, type: 'dict', value: sub });
+      i += sub.length;
+      continue;
+    }
+    const refMatch = inner.slice(i).match(/^(\d+)\s+\d+\s+R\b/);
+    if (refMatch) {
+      entries.push({ key, type: 'ref', objNum: Number(refMatch[1]) });
+      i += refMatch[0].length;
+      continue;
+    }
+    // Skip scalar/array/string/name values cleanly so nested tokens are never misinterpreted as keys.
+    if (inner[i] === '[') {
+      let depth = 1;
+      i += 1;
+      while (i < len && depth > 0) {
+        if (inner[i] === '[') depth += 1;
+        else if (inner[i] === ']') depth -= 1;
+        i += 1;
+      }
+    } else if (inner[i] === '(') {
+      let depth = 1;
+      i += 1;
+      while (i < len && depth > 0) {
+        if (inner[i] === '\\') i += 2;
+        else {
+          if (inner[i] === '(') depth += 1;
+          else if (inner[i] === ')') depth -= 1;
+          i += 1;
+        }
+      }
+    } else if (inner[i] === '<') {
+      const end = inner.indexOf('>', i + 1);
+      i = end === -1 ? len : end + 1;
+    } else {
+      while (i < len && inner[i] > ' ' && !'()<>[]{}/%'.includes(inner[i])) i += 1;
+    }
+  }
+  return entries;
+}
+
 function parseToUnicodeCMap(cmapText) {
   const map = new Map();
+  const map1 = new Map();
+  const map2 = new Map();
+  let has1Byte = false;
+  let has2Byte = false;
   let codeBytes = 1;
 
-  const csRange = cmapText.match(/begincodespacerange([\s\S]*?)endcodespacerange/);
-  if (csRange) {
-    const firstHex = csRange[1].match(/<([0-9a-fA-F]+)>/);
-    if (firstHex && firstHex[1].length >= 4) {
-      codeBytes = Math.max(1, Math.floor(firstHex[1].length / 2));
+  for (const csBlock of cmapText.matchAll(/begincodespacerange([\s\S]*?)endcodespacerange/g)) {
+    for (const pair of csBlock[1].matchAll(/<([0-9a-fA-F]+)>\s*<([0-9a-fA-F]+)>/g)) {
+      const bLen = Math.max(1, Math.floor(pair[1].length / 2));
+      if (bLen === 2) has2Byte = true;
+      else if (bLen === 1) has1Byte = true;
     }
   }
 
   for (const block of cmapText.matchAll(/beginbfchar([\s\S]*?)endbfchar/g)) {
     for (const entry of block[1].matchAll(/<([0-9a-fA-F]+)>\s*<([0-9a-fA-F]+)>/g)) {
-      map.set(parseInt(entry[1], 16), hexToUtf16(entry[2]));
+      const srcLen = Math.max(1, Math.floor(entry[1].length / 2));
+      const code = parseInt(entry[1], 16);
+      const val = hexToUtf16(entry[2]);
+      map.set(code, val);
+      if (srcLen >= 2) {
+        has2Byte = true;
+        map2.set(code, val);
+      } else {
+        has1Byte = true;
+        map1.set(code, val);
+      }
     }
   }
 
@@ -292,29 +374,80 @@ function parseToUnicodeCMap(cmapText) {
     const lineRe = /<([0-9a-fA-F]+)>\s*<([0-9a-fA-F]+)>\s*(?:<([0-9a-fA-F]+)>|\[([^\]]*)\])/g;
     let rm;
     while ((rm = lineRe.exec(body)) !== null) {
+      const srcLen = Math.max(1, Math.floor(rm[1].length / 2));
       const start = parseInt(rm[1], 16);
       const end = parseInt(rm[2], 16);
+      if (srcLen >= 2) has2Byte = true;
+      else has1Byte = true;
+      const targetMap = srcLen >= 2 ? map2 : map1;
+
       if (rm[3]) {
         let dst = parseInt(rm[3], 16);
-        const isWide = rm[3].length >= 4;
         for (let code = start; code <= end; code += 1) {
-          if (isWide) {
-            map.set(code, String.fromCharCode(dst));
-          } else {
-            map.set(code, String.fromCharCode(dst));
-          }
+          const ch = String.fromCharCode(dst);
+          map.set(code, ch);
+          targetMap.set(code, ch);
           dst += 1;
         }
       } else if (rm[4]) {
         const arr = [...rm[4].matchAll(/<([0-9a-fA-F]+)>/g)].map((m) => m[1]);
         for (let i = 0; i < arr.length && start + i <= end; i += 1) {
-          map.set(start + i, hexToUtf16(arr[i]));
+          const val = hexToUtf16(arr[i]);
+          map.set(start + i, val);
+          targetMap.set(start + i, val);
         }
       }
     }
   }
 
-  return { map, codeBytes };
+  if (has2Byte && !has1Byte) {
+    codeBytes = 2;
+  } else if (has2Byte && has1Byte) {
+    codeBytes = 0; // Mixed 1-byte and 2-byte codespace.
+  }
+
+  return { map, map1, map2, codeBytes, has1Byte, has2Byte };
+}
+
+async function parseFontInfoFromDict(fontDict, objects) {
+  const info = {
+    cmap: null,
+    map1: null,
+    map2: null,
+    codeBytes: 1,
+    has1Byte: false,
+    has2Byte: false,
+    widths: null,
+    firstChar: 0
+  };
+  if (!fontDict) return info;
+
+  const tuMatch = fontDict.match(/\/ToUnicode\s+(\d+)\s+\d+\s+R/);
+  if (tuMatch) {
+    const tuObj = objects.get(Number(tuMatch[1]));
+    if (tuObj?.streamBytes) {
+      try {
+        const cmapText = bytesToLatin1(await getObjectStreamBytes(tuObj));
+        const parsed = parseToUnicodeCMap(cmapText);
+        info.cmap = parsed.map;
+        info.map1 = parsed.map1;
+        info.map2 = parsed.map2;
+        info.codeBytes = parsed.codeBytes;
+        info.has1Byte = parsed.has1Byte;
+        info.has2Byte = parsed.has2Byte;
+      } catch {
+        info.cmap = null;
+      }
+    }
+  }
+
+  const fcMatch = fontDict.match(/\/FirstChar\s+(\d+)/);
+  const wMatch = fontDict.match(/\/Widths\s*\[([^\]]*)\]/);
+  if (wMatch) {
+    info.firstChar = fcMatch ? Number(fcMatch[1]) : 0;
+    info.widths = wMatch[1].trim().split(/\s+/).map(Number).filter(Number.isFinite);
+  }
+  return info;
 }
 
 async function resolvePageFonts(resourcesDict, objects, fontCache) {
@@ -322,62 +455,98 @@ async function resolvePageFonts(resourcesDict, objects, fontCache) {
   const fontSubDict = extractSubDict(resourcesDict, 'Font', objects);
   if (!fontSubDict) return fonts;
 
-  for (const fm of fontSubDict.matchAll(/\/([^\s/<>\[\]()]+)\s+(\d+)\s+\d+\s+R/g)) {
-    const alias = fm[1];
-    const objNum = Number(fm[2]);
-    if (fontCache.has(objNum)) {
-      fonts.set(alias, fontCache.get(objNum));
-      continue;
-    }
-    const fontObj = objects.get(objNum);
-    let info = { cmap: null, codeBytes: 1, widths: null, firstChar: 0 };
-    if (fontObj) {
-      const tuMatch = fontObj.dict.match(/\/ToUnicode\s+(\d+)\s+\d+\s+R/);
-      if (tuMatch) {
-        const tuObj = objects.get(Number(tuMatch[1]));
-        if (tuObj?.streamBytes) {
-          try {
-            const cmapText = bytesToLatin1(await getObjectStreamBytes(tuObj));
-            const parsed = parseToUnicodeCMap(cmapText);
-            info.cmap = parsed.map;
-            info.codeBytes = parsed.codeBytes;
-          } catch {
-            info.cmap = null;
-          }
-        }
+  for (const entry of iterTopLevelDictEntries(fontSubDict)) {
+    if (entry.type === 'ref') {
+      if (fontCache.has(entry.objNum)) {
+        fonts.set(entry.key, fontCache.get(entry.objNum));
+        continue;
       }
-      const fcMatch = fontObj.dict.match(/\/FirstChar\s+(\d+)/);
-      const wMatch = fontObj.dict.match(/\/Widths\s*\[([^\]]*)\]/);
-      if (wMatch) {
-        info.firstChar = fcMatch ? Number(fcMatch[1]) : 0;
-        info.widths = wMatch[1].trim().split(/\s+/).map(Number).filter(Number.isFinite);
-      }
+      const fontObj = objects.get(entry.objNum);
+      const info = await parseFontInfoFromDict(fontObj?.dict || '', objects);
+      fontCache.set(entry.objNum, info);
+      fonts.set(entry.key, info);
+    } else if (entry.type === 'dict') {
+      const info = await parseFontInfoFromDict(entry.value, objects);
+      fonts.set(entry.key, info);
     }
-    fontCache.set(objNum, info);
-    fonts.set(alias, info);
   }
   return fonts;
+}
+
+function resolvePageXObjects(resourcesDict, objects) {
+  const xObjects = new Map();
+  const xObjSubDict = extractSubDict(resourcesDict, 'XObject', objects);
+  if (!xObjSubDict) return xObjects;
+  for (const entry of iterTopLevelDictEntries(xObjSubDict)) {
+    if (entry.type === 'ref') {
+      xObjects.set(entry.key, entry.objNum);
+    }
+  }
+  return xObjects;
+}
+
+function parseFormMatrix(dict) {
+  const m = String(dict || '').match(
+    /\/Matrix\s*\[\s*(-?[\d.]+)\s+(-?[\d.]+)\s+(-?[\d.]+)\s+(-?[\d.]+)\s+(-?[\d.]+)\s+(-?[\d.]+)\s*\]/
+  );
+  if (!m) return [1, 0, 0, 1, 0, 0];
+  return [
+    Number(m[1]) || 0,
+    Number(m[2]) || 0,
+    Number(m[3]) || 0,
+    Number(m[4]) || 0,
+    Number(m[5]) || 0,
+    Number(m[6]) || 0
+  ];
 }
 
 function decodePdfLiteral(rawBytes, fontInfo) {
   if (!fontInfo?.cmap || fontInfo.cmap.size === 0) {
     return bytesToLatin1(rawBytes);
   }
-  const { cmap: map, codeBytes } = fontInfo;
+  const { cmap: map, map1, map2, codeBytes, has1Byte, has2Byte } = fontInfo;
   let out = '';
-  for (let i = 0; i < rawBytes.length; i += codeBytes) {
+
+  if (codeBytes === 0 && has1Byte && has2Byte && map1 && map2) {
+    for (let i = 0; i < rawBytes.length; ) {
+      if (i + 1 < rawBytes.length) {
+        const c2 = (rawBytes[i] << 8) | rawBytes[i + 1];
+        if (map2.has(c2)) {
+          out += map2.get(c2);
+          i += 2;
+          continue;
+        }
+      }
+      const c1 = rawBytes[i];
+      if (map1.has(c1)) {
+        out += map1.get(c1);
+      } else if (map.has(c1)) {
+        out += map.get(c1);
+      }
+      i += 1;
+    }
+    return out;
+  }
+
+  const step = codeBytes === 2 ? 2 : 1;
+  for (let i = 0; i < rawBytes.length; i += step) {
     let code = 0;
-    for (let b = 0; b < codeBytes && i + b < rawBytes.length; b += 1) {
+    for (let b = 0; b < step && i + b < rawBytes.length; b += 1) {
       code = (code << 8) | rawBytes[i + b];
     }
-    out += map.has(code) ? map.get(code) : '';
+    if (map.has(code)) {
+      out += map.get(code);
+    } else if (step === 2 && i + 1 < rawBytes.length && map1?.has(rawBytes[i])) {
+      out += map1.get(rawBytes[i]);
+    }
   }
   return out;
 }
 
 function estimateRawWidth(rawBytes, fontInfo, fontSize) {
   if (!fontSize) return 0;
-  if (fontInfo?.widths?.length) {
+  const charStep = fontInfo?.codeBytes === 2 ? 2 : 1;
+  if (charStep === 1 && fontInfo?.widths?.length) {
     let total = 0;
     for (let i = 0; i < rawBytes.length; i += 1) {
       const idx = rawBytes[i] - (fontInfo.firstChar || 0);
@@ -386,7 +555,8 @@ function estimateRawWidth(rawBytes, fontInfo, fontSize) {
     }
     return (total / 1000) * fontSize;
   }
-  return rawBytes.length * fontSize * 0.48;
+  const glyphCount = Math.max(1, Math.ceil(rawBytes.length / charStep));
+  return glyphCount * fontSize * 0.48;
 }
 
 function mulMat(m1, m2) {
@@ -527,10 +697,23 @@ function tokenizeContentStream(src) {
   return tokens;
 }
 
-function extractPageFragments(streamText, fonts, mediaBox, rotate) {
+async function extractStreamFragments(
+  streamText,
+  fonts,
+  mediaBox,
+  rotate,
+  {
+    objects = null,
+    xObjects = null,
+    fontCache = null,
+    depth = 0,
+    visited = new Set(),
+    initialCtm = [1, 0, 0, 1, 0, 0]
+  } = {}
+) {
   const tokens = tokenizeContentStream(streamText);
   const stack = [];
-  let ctm = [1, 0, 0, 1, 0, 0];
+  let ctm = [...initialCtm];
   let tm = [1, 0, 0, 1, 0, 0];
   let tlm = [1, 0, 0, 1, 0, 0];
   let leading = 0;
@@ -539,17 +722,23 @@ function extractPageFragments(streamText, fonts, mediaBox, rotate) {
   const operands = [];
   const fragments = [];
 
-  const pushDecodedFragment = (decoded, xOffset = 0) => {
+  const pushDecodedFragment = (decoded, xOffset = 0, localWidth = 0) => {
+    const hasTrailingSpace = /\s$/.test(decoded);
+    const hasLeadingSpace = /^\s/.test(decoded);
     const trimmed = decoded.replace(/\s+/g, ' ').trim();
     if (!trimmed) return;
     const localMat = mulMat([1, 0, 0, 1, xOffset, 0], mulMat(tm, ctm));
+    const scaleX = Math.hypot(localMat[0], localMat[1]) || 1;
     const [ux, uy] = transformPt(0, 0, localMat);
     const [vx, vy] = toVisualCoords(ux, uy, mediaBox, rotate);
     fragments.push({
       text: trimmed,
       x: vx,
       y: vy,
-      fontSize: Math.max(fontSize * Math.hypot(localMat[0], localMat[1]), 1)
+      width: Math.max(0, localWidth * scaleX),
+      hasLeadingSpace,
+      hasTrailingSpace,
+      fontSize: Math.max(fontSize * scaleX, 1)
     });
   };
 
@@ -557,7 +746,7 @@ function extractPageFragments(streamText, fonts, mediaBox, rotate) {
     const rawBytes = latin1ToBytes(rawStr);
     const decoded = decodePdfLiteral(rawBytes, activeFont);
     const advLocal = estimateRawWidth(rawBytes, activeFont, fontSize);
-    pushDecodedFragment(decoded, xOffset);
+    pushDecodedFragment(decoded, xOffset, advLocal);
     return advLocal;
   };
 
@@ -629,7 +818,7 @@ function extractPageFragments(streamText, fonts, mediaBox, rotate) {
 
       const flushSeg = () => {
         if (curDecoded) {
-          pushDecodedFragment(curDecoded, segStartX);
+          pushDecodedFragment(curDecoded, segStartX, Math.max(0, segX - segStartX));
           curDecoded = '';
         }
       };
@@ -653,6 +842,58 @@ function extractPageFragments(streamText, fonts, mediaBox, rotate) {
       }
       flushSeg();
       tm = mulMat([1, 0, 0, 1, segX, 0], tm);
+    } else if (
+      op === 'Do' &&
+      depth < 6 &&
+      objects &&
+      xObjects &&
+      operands.length >= 1 &&
+      operands[operands.length - 1].type === 'name'
+    ) {
+      // Chrome Print-to-PDF (Skia) often wraps HTML page body inside Form XObjects (/X0 Do).
+      const xName = operands[operands.length - 1].value;
+      const objNum = xObjects.get(xName);
+      if (objNum && !visited.has(objNum)) {
+        const xObj = objects.get(objNum);
+        if (xObj?.streamBytes && /\/Subtype\s*\/Form\b/.test(xObj.dict || '')) {
+          try {
+            const decBytes = await getObjectStreamBytes(xObj);
+            const formStream = bytesToLatin1(decBytes);
+            const formResources = extractSubDict(xObj.dict || '', 'Resources', objects) || '';
+            const childFonts = new Map(fonts);
+            const ownFonts = formResources
+              ? await resolvePageFonts(formResources, objects, fontCache || new Map())
+              : new Map();
+            for (const [k, v] of ownFonts.entries()) childFonts.set(k, v);
+
+            const childXObjects = new Map(xObjects);
+            const ownXObjects = formResources ? resolvePageXObjects(formResources, objects) : new Map();
+            for (const [k, v] of ownXObjects.entries()) childXObjects.set(k, v);
+
+            const formMatrix = parseFormMatrix(xObj.dict);
+            const childCtm = mulMat(formMatrix, ctm);
+            const nextVisited = new Set(visited);
+            nextVisited.add(objNum);
+            const childFragments = await extractStreamFragments(
+              formStream,
+              childFonts,
+              mediaBox,
+              rotate,
+              {
+                objects,
+                xObjects: childXObjects,
+                fontCache,
+                depth: depth + 1,
+                visited: nextVisited,
+                initialCtm: childCtm
+              }
+            );
+            fragments.push(...childFragments);
+          } catch {
+            // Skip unreadable Form XObject without failing the entire page.
+          }
+        }
+      }
     }
     operands.length = 0;
   }
@@ -674,7 +915,25 @@ function groupFragmentsIntoLines(fragments, yTolerance = 4.2) {
   }
   for (const line of lines) {
     line.cells.sort((a, b) => a.x - b.x);
-    line.text = line.cells.map((c) => c.text).join(' ').replace(/\s+/g, ' ').trim();
+    let combined = '';
+    for (let i = 0; i < line.cells.length; i += 1) {
+      const curr = line.cells[i];
+      if (i === 0) {
+        combined = curr.text;
+        continue;
+      }
+      const prev = line.cells[i - 1];
+      const gap = curr.x - (prev.x + (prev.width || 0));
+      const tightThreshold = Math.max(0.7, (prev.fontSize || 10) * 0.14);
+      const joinTight =
+        !prev.hasTrailingSpace &&
+        !curr.hasLeadingSpace &&
+        prev.width > 0 &&
+        gap >= -2 &&
+        gap <= tightThreshold;
+      combined += joinTight ? curr.text : ` ${curr.text}`;
+    }
+    line.text = combined.replace(/\s+/g, ' ').trim();
   }
   return lines;
 }
@@ -699,6 +958,7 @@ export async function extractPdfPages(arrayBuffer) {
   for (let i = 0; i < pageDefs.length; i += 1) {
     const pdef = pageDefs[i];
     const fonts = await resolvePageFonts(pdef.resources, objects, fontCache);
+    const xObjects = resolvePageXObjects(pdef.resources, objects);
     const streamParts = [];
     for (const ref of pdef.contentRefs) {
       const cObj = objects.get(ref);
@@ -707,7 +967,11 @@ export async function extractPdfPages(arrayBuffer) {
       streamParts.push(bytesToLatin1(dec));
     }
     const contentText = streamParts.join('\n');
-    const fragments = extractPageFragments(contentText, fonts, pdef.mediaBox, pdef.rotate);
+    const fragments = await extractStreamFragments(contentText, fonts, pdef.mediaBox, pdef.rotate, {
+      objects,
+      xObjects,
+      fontCache
+    });
     const lines = groupFragmentsIntoLines(fragments);
     pages.push({
       pageNumber: i + 1,

@@ -1,7 +1,9 @@
 import {
   compareOspFoIds,
+  compareOspFoWorkflowRows,
   extractOspFoSeq,
   formatOspFoId,
+  isStageRowSuppressed,
   normalizePenetapanId
 } from './ospFoIds.js';
 
@@ -117,6 +119,32 @@ export async function getPesananPoObjectUrl(penetapanId) {
     fileName: entry.fileName || 'PO_SAP.pdf',
     size: entry.size || entry.buffer.byteLength
   };
+}
+
+export async function deletePesananPoFile(penetapanId) {
+  const key = normalizePenetapanId(penetapanId);
+  const legacyKey = getLegacyNumericKey(key);
+  memoryPoFiles.delete(key);
+  if (legacyKey && legacyKey !== key) {
+    memoryPoFiles.delete(legacyKey);
+  }
+  try {
+    const db = await openPoDb();
+    await new Promise((resolve, reject) => {
+      const tx = db.transaction(IDB_STORE, 'readwrite');
+      const store = tx.objectStore(IDB_STORE);
+      store.delete(key);
+      if (legacyKey && legacyKey !== key) {
+        store.delete(legacyKey);
+      }
+      tx.oncomplete = () => resolve(true);
+      tx.onerror = () => reject(tx.error);
+    });
+    db.close();
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 function normalizePesananRecord(item) {
@@ -308,6 +336,7 @@ export function buildPesananRows(penetapanList, kesanggupanList, pesananList) {
   for (const ksg of ksgList) {
     if (ksg.status !== 'Done') continue;
     const id = normalizePenetapanId(ksg.penetapanId);
+    if (!psnMap.has(id) && isStageRowSuppressed('pesanan', id)) continue;
     const pen = penMap.get(id) || ksg.penetapanSnapshot || null;
     if (!pen) continue;
     seenIds.add(id);
@@ -323,6 +352,6 @@ export function buildPesananRows(penetapanList, kesanggupanList, pesananList) {
     if (pen) rows.push(mergeRow(pen, ksg, saved));
   }
 
-  rows.sort((a, b) => compareOspFoIds(a.id, b.id));
+  rows.sort(compareOspFoWorkflowRows);
   return rows;
 }

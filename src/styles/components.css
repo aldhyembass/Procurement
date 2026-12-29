@@ -421,10 +421,18 @@ th[aria-sort="descending"] .sort-icon {
   background: var(--bg-hover);
 }
 
-.data-table tbody td {
+.data-table tbody td,
+.data-table tbody th,
+.data-table tfoot th {
   padding: 14px;
   vertical-align: middle;
   color: var(--ink-primary);
+}
+
+.data-table tbody th,
+.data-table tfoot th {
+  font-weight: 600;
+  text-align: left;
 }
 
 .table-action-link {
@@ -1605,10 +1613,23 @@ th[aria-sort="descending"] .sort-icon {
 }
 
 .suggest-item-primary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+  flex-wrap: wrap;
   font-size: 0.84375rem;
   font-weight: 600;
   color: var(--ink-primary);
   font-variant-numeric: tabular-nums;
+}
+
+.suggest-badge-inline {
+  font-size: 0.7rem;
+  padding: 1px 6px;
+  line-height: 1.3;
+  flex-shrink: 0;
 }
 
 .suggest-item-sub {
@@ -2037,6 +2058,136 @@ th[aria-sort="descending"] .sort-icon {
 @media (max-width: 679px) {
   .naker-role-grid {
     grid-template-columns: 1fr;
+  }
+}
+
+.pen-action-menu-item.is-danger {
+  margin-top: 4px;
+  padding-top: 10px;
+  border-top: 1px solid var(--border-subtle);
+  border-radius: 0 0 8px 8px;
+  color: var(--danger-soft-ink);
+}
+
+.pen-action-menu-item.is-danger:hover,
+.pen-action-menu-item.is-danger:focus-visible {
+  background: var(--danger-soft);
+  color: var(--danger-soft-ink);
+}
+
+.pen-pdf-controls-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.pen-pdf-orient-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.pen-pdf-orient-group[hidden] {
+  display: none;
+}
+
+.pen-pdf-orient-label {
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: var(--ink-secondary);
+}
+
+.pin-job-summary {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 10px 12px;
+  margin-bottom: 10px;
+  border-radius: 10px;
+  border: 1px solid var(--border-default);
+  background: var(--bg-canvas);
+}
+
+.pin-job-name {
+  font-size: 0.875rem;
+  font-weight: 600;
+  color: var(--ink-primary);
+  overflow-wrap: anywhere;
+}
+
+.pin-job-meta {
+  font-size: 0.8rem;
+  color: var(--ink-secondary);
+}
+
+.pin-affected-list {
+  margin-bottom: 14px;
+}
+
+.pin-delete-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.pin-delete-input-wrap {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.pin-delete-input {
+  flex: 1 1 auto;
+  min-height: 48px;
+  font-size: max(1rem, 1em);
+  letter-spacing: 0.2em;
+}
+
+.pin-delete-input.is-invalid {
+  border-color: var(--danger);
+}
+
+.pin-delete-toggle {
+  flex: 0 0 48px;
+  width: 48px;
+  height: 48px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: var(--radius-nav);
+  border: 1px solid var(--border-default);
+  background: var(--bg-surface);
+  color: var(--ink-primary);
+  cursor: pointer;
+  transition: background-color var(--transition-fast), border-color var(--transition-fast);
+}
+
+.pin-delete-toggle:hover,
+.pin-delete-toggle:focus-visible {
+  background: var(--bg-subtle);
+  border-color: var(--ink-secondary);
+}
+
+@media (max-width: 679px) {
+  .pen-pdf-controls-row,
+  .pen-pdf-orient-group {
+    width: 100%;
+  }
+
+  .pen-pdf-orient-group .pen-pdf-version-tabs {
+    flex: 1 1 auto;
+  }
+
+  .pen-pdf-ver-btn {
+    min-height: 44px;
+  }
+
+  .pin-delete-toggle {
+    flex-basis: 52px;
+    width: 52px;
+    height: 52px;
   }
 }
 

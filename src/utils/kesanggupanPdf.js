@@ -7,7 +7,8 @@ import {
 } from './nakerStore.js';
 import { computeLopSummaries } from './kesanggupanStore.js';
 import { formatOspFoId } from './ospFoIds.js';
-import { measureParagraphsHeight } from './pdfKeepTogether.js';
+import { measureParagraphsHeight, stampManualPageNumbers } from './pdfKeepTogether.js';
+import { writeJustifiedNumberedItem, writeJustifiedParagraph } from './pdfJustify.js';
 
 function slugify(str) {
   return String(str || '')
@@ -68,19 +69,6 @@ function drawMytaFooter(doc, pageNum, totalPages) {
   doc.text(`${pageNum} / ${totalPages}`, pageW - 16, pageH - 9.2, { align: 'right' });
 }
 
-function writeWrappedText(doc, text, x, y, maxW, lineH, bottomLimit, onPageBreak) {
-  const lines = doc.splitTextToSize(text, maxW);
-  let curY = y;
-  for (const line of lines) {
-    if (curY > bottomLimit) {
-      curY = onPageBreak();
-    }
-    doc.text(line, x, curY);
-    curY += lineH;
-  }
-  return curY;
-}
-
 function pdfEscape(s) {
   return String(s).replace(/\\/g, '\\\\').replace(/\(/g, '\\(').replace(/\)/g, '\\)');
 }
@@ -94,10 +82,11 @@ function writeRichParagraph(doc, segments, x, y, maxW, lineH, bottomLimit, onPag
     const parts = text.split(/(\s+)/);
     for (const part of parts) {
       if (!part) continue;
+      const isSpace = /^\s+$/.test(part);
       tokens.push({
-        text: part,
+        text: isSpace ? ' ' : part,
         bold,
-        isSpace: /^\s+$/.test(part)
+        isSpace
       });
     }
   }
@@ -109,7 +98,7 @@ function writeRichParagraph(doc, segments, x, y, maxW, lineH, bottomLimit, onPag
   };
 
   // Reserve a slight margin buffer so wider substituted Helvetica glyphs stay inside maxW.
-  const wrapW = maxW * 0.96;
+  const wrapW = maxW * 0.975;
   const lines = [];
   let line = [];
   let lineW = 0;
@@ -140,7 +129,8 @@ function writeRichParagraph(doc, segments, x, y, maxW, lineH, bottomLimit, onPag
   const pageH = doc.internal.pageSize.getHeight();
 
   let curY = y;
-  for (const l of lines) {
+  for (let lineIdx = 0; lineIdx < lines.length; lineIdx += 1) {
+    const l = lines[lineIdx];
     if (curY > bottomLimit) {
       curY = onPageBreak();
     }
@@ -153,12 +143,33 @@ function writeRichParagraph(doc, segments, x, y, maxW, lineH, bottomLimit, onPag
         runs.push({ text: tok.text, bold: tok.bold });
       }
     }
+
+    let exactLineW = 0;
+    let spaceCount = 0;
+    for (const run of runs) {
+      doc.setFont('helvetica', run.bold ? 'bold' : 'normal');
+      exactLineW += doc.getTextWidth(run.text);
+      spaceCount += (run.text.match(/ /g) || []).length;
+    }
+    doc.setFont('helvetica', 'normal');
+    const spaceW = Math.max(doc.getTextWidth(' '), 0.6);
+    const maxExtraMm = Math.max(3.0, spaceW * 4.2);
+    const isLastLine = lineIdx === lines.length - 1;
+    const extraMm = !isLastLine && spaceCount > 0 ? (maxW - exactLineW) / spaceCount : 0;
+    const applyTw = extraMm > 0.02 && extraMm <= maxExtraMm;
+
     const xPt = (x * k).toFixed(3);
     const yPt = ((pageH - curY) * k).toFixed(3);
     const ops = ['BT', '0.059 g', `${xPt} ${yPt} Td`];
+    if (applyTw) {
+      ops.push(`${(extraMm * k).toFixed(4)} Tw`);
+    }
     for (const run of runs) {
       ops.push(`/${run.bold ? boldFontId : normFontId} ${fontSize} Tf`);
       ops.push(`(${pdfEscape(run.text)}) Tj`);
+    }
+    if (applyTw) {
+      ops.push('0 Tw');
     }
     ops.push('ET');
     doc.internal.out(ops.join('\n'));
@@ -300,7 +311,7 @@ function buildKesanggupanManualPdf(ctx) {
 
   y += 8.5;
   const openingText = `Menunjuk Surat Penetapan PT. TELKOM AKSES Nomor ${ctx.nomorPenetapan}, Tanggal, ${ctx.tanggalPenetapanId}, saya yang bertanda tangan di bawah ini :`;
-  y = writeWrappedText(doc, openingText, left, y, maxW, 5.2, bottomLimit, newManualPage);
+  y = writeJustifiedParagraph(doc, openingText, left, y, maxW, 5.2, bottomLimit, newManualPage);
 
   y += 4.5;
   y = writeLabeledRow(doc, 'Nama', ctx.mitraPimpinanUpper, left, 41, 45, y, maxW - (45 - left), 5.1, bottomLimit, newManualPage);
@@ -309,7 +320,7 @@ function buildKesanggupanManualPdf(ctx) {
 
   y += 6.5;
   const statementText = `Dalam hal ini Bertindak untuk dan atas nama Perusahaan menyatakan kesanggupan untuk melaksanakan ${ctx.namaPekerjaan}, dengan nilai sebesar Rp. ${formatDotNumber(ctx.total)}.- (${terbilangTitleCase(ctx.total)} Rupiah) belum termasuk PPn , atau sebesar Rp. ${formatDotNumber(ctx.grandTotal)},- (${terbilangTitleCase(ctx.grandTotal)} Rupiah) sudah termasuk PPn dengan sebaik-baiknya dan penuh tanggung jawab. Bahwa Kami juga Menyatakan sanggup untuk melaksanakan pekerjaan sesuai dengan spesifikasi dan detail yang telah ditentukan oleh PT. TELKOM AKSES.`;
-  y = writeWrappedText(doc, statementText, left, y, maxW, 5.25, bottomLimit, newManualPage);
+  y = writeJustifiedParagraph(doc, statementText, left, y, maxW, 5.25, bottomLimit, newManualPage);
 
   const closingText = 'Demikian Surat Pernyataan Kesanggupan ini kami buat dengan sebenar-benarnya dan tanpa tekanan maupun paksaan dari pihak manapun, atas perhatian dan kerja sama yang baik, kami ucapkan terima kasih.';
   const closingNeeded = measureParagraphsHeight(doc, [closingText], maxW, 5.25, 0) + 6.5 + 46;
@@ -318,7 +329,7 @@ function buildKesanggupanManualPdf(ctx) {
   } else {
     y += 5;
   }
-  y = writeWrappedText(doc, closingText, left, y, maxW, 5.25, bottomLimit, newManualPage);
+  y = writeJustifiedParagraph(doc, closingText, left, y, maxW, 5.25, bottomLimit, newManualPage);
 
   y += 6.5;
   doc.setFont('helvetica', 'normal');
@@ -332,6 +343,7 @@ function buildKesanggupanManualPdf(ctx) {
   y += 5.1;
   doc.text(ctx.mitraJabatanUpper, left, y);
 
+  stampManualPageNumbers(doc, { marginRight: 17, bottomOffset: 7, fontSize: 8 });
   return doc;
 }
 
@@ -447,17 +459,18 @@ function buildKesanggupanMytaPdf(ctx) {
     'Tidak menggunakan Resource/Tenaga Kerja yang sama dengan Surat Pesanan sebelumnya dan sarana kerja yang sama dengan Surat Pesanan yang masih berjalan.'
   ];
   for (let i = 0; i < rules.length; i += 1) {
-    const ruleLines = doc.splitTextToSize(rules[i], maxW - 13);
-    for (let j = 0; j < ruleLines.length; j += 1) {
-      if (y > bottomLimit) {
-        y = newMytaPage();
-      }
-      if (j === 0) {
-        doc.text(`${i + 1}.`, 24, y);
-      }
-      doc.text(ruleLines[j], 29, y);
-      y += 4.6;
-    }
+    y = writeJustifiedNumberedItem(
+      doc,
+      `${i + 1}.`,
+      rules[i],
+      24,
+      29,
+      y,
+      maxW - (24 - left),
+      4.6,
+      bottomLimit,
+      newMytaPage
+    );
     y += 0.6;
   }
 
@@ -468,7 +481,7 @@ function buildKesanggupanMytaPdf(ctx) {
   } else {
     y += 4.6;
   }
-  y = writeWrappedText(doc, closingText, left, y, maxW, 4.65, bottomLimit, newMytaPage);
+  y = writeJustifiedParagraph(doc, closingText, left, y, maxW, 4.65, bottomLimit, newMytaPage);
 
   y += 6.2;
   doc.setFont('helvetica', 'normal');

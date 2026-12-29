@@ -1,4 +1,11 @@
-import { compareOspFoIds, nextOspFoId, normalizePenetapanId } from './ospFoIds.js';
+import {
+  compareOspFoIds,
+  compareOspFoWorkflowRows,
+  isStageRowSuppressed,
+  nextOspFoId,
+  normalizePelimpahanId,
+  normalizePenetapanId
+} from './ospFoIds.js';
 
 const STORAGE_KEY = 'procurement-ospfo-penetapan-v1';
 
@@ -46,7 +53,12 @@ export function normalizeSkema(value) {
   return match || SKEMA_OPTIONS[0];
 }
 
-export const PENETAPAN_STATUSES = ['Done', 'Draft Penetapan', 'Cancel'];
+export const PENETAPAN_STATUSES = [
+  'Create Penetapan',
+  'Done',
+  'Draft Penetapan',
+  'Cancel'
+];
 
 const BRANCH_PAKET_MAP = new Map(
   BRANCH_OPTIONS.map((item) => [item.name.toLowerCase(), item.paket])
@@ -63,6 +75,15 @@ export function getPaketForBranch(branch, availablePakets = []) {
   if (availablePakets.includes(mapped)) return mapped;
   if (availablePakets.includes('Paket-9')) return 'Paket-9';
   return availablePakets[0];
+}
+
+export function resolveRecordPaket(record, sheet = null) {
+  const availablePakets = Array.isArray(sheet?.pakets) ? sheet.pakets : [];
+  const explicit = String(record?.paket || '').trim();
+  if (explicit && (!availablePakets.length || availablePakets.includes(explicit))) {
+    return explicit;
+  }
+  return getPaketForBranch(record?.branch, availablePakets);
 }
 
 export function addDaysIso(startIso, days) {
@@ -236,6 +257,7 @@ export function calculatePenetapanTotals(lokasiList, khsIndex, paket) {
       wbs,
       pid: String(lok.pid || '-').trim() || '-',
       namaLop: String(lok.namaLop || '-').trim() || '-',
+      siteId: String(lok.siteId || '').trim(),
       rows: computedRows,
       subtotal
     });
@@ -258,7 +280,7 @@ export function calculatePenetapanTotals(lokasiList, khsIndex, paket) {
 
 export function recomputeRecordSummary(record, khsData) {
   const sheet = findKhsSheet(khsData, record.khsId);
-  const paket = getPaketForBranch(record.branch, sheet?.pakets || []);
+  const paket = resolveRecordPaket(record, sheet);
   const khsIndex = buildKhsDesignatorIndex(sheet);
   const calc = calculatePenetapanTotals(record.lokasi, khsIndex, paket);
   const tanggalAkhir = addDaysIso(record.tanggalMulai, record.jangkaWaktu);
@@ -442,3 +464,180 @@ export function cancelPenetapanById(list, id) {
   const { persisted } = savePenetapanList(current);
   return { list: current, record: updated, persisted };
 }
+
+function deepCloneLokasiList(lokasi) {
+  return (Array.isArray(lokasi) ? lokasi : []).map((lok) => ({
+    ...lok,
+    boq: (Array.isArray(lok?.boq) ? lok.boq : []).map((row) => ({ ...row }))
+  }));
+}
+
+function buildPelimpahanSnapshot(plm) {
+  if (!plm) return null;
+  const idArina = String(plm.idArina || '').trim();
+  return {
+    id: normalizePelimpahanId(plm.id),
+    idArina,
+    isNonArina: !idArina,
+    namaPekerjaan: plm.namaPekerjaan || '',
+    skema: normalizeSkema(plm.skema),
+    khsId: plm.khsId || '',
+    branch: plm.branch || 'Kendari',
+    paket: plm.paket || 'Paket-9',
+    jangkaWaktu: Number(plm.jangkaWaktu) || 0,
+    nomorJustifikasi: plm.nomorJustifikasi || '',
+    nomorNdePelimpahan: plm.nomorNdePelimpahan || '',
+    justifikasiFileName: plm.justifikasiFileName || '',
+    ndeFileName: plm.ndeFileName || '',
+    nilaiTotal: Number(plm.nilaiTotal) || 0,
+    ppn: Number(plm.ppn) || 0,
+    grandTotal: Number(plm.grandTotal) || 0,
+    nilaiJaminan: Number(plm.nilaiJaminan) || 0,
+    status: plm.status || 'Done',
+    lokasi: deepCloneLokasiList(plm.lokasi)
+  };
+}
+
+export function syncPenetapanFromPelimpahan(penetapanList, pelimpahanRecord, khsData = null) {
+  const list = Array.isArray(penetapanList) ? [...penetapanList] : [];
+  const targetPlmId = normalizePelimpahanId(pelimpahanRecord?.id);
+  if (!targetPlmId) return { list, changed: false };
+
+  const snapshot = buildPelimpahanSnapshot(pelimpahanRecord);
+  let changed = false;
+
+  const updated = list.map((item) => {
+    if (!item?.pelimpahanId) return item;
+    if (normalizePelimpahanId(item.pelimpahanId) !== targetPlmId) return item;
+    changed = true;
+    const merged = {
+      ...item,
+      pelimpahanId: targetPlmId,
+      idArina: snapshot.idArina,
+      isNonArina: snapshot.isNonArina,
+      namaPekerjaan: snapshot.namaPekerjaan,
+      skema: snapshot.skema,
+      khsId: snapshot.khsId,
+      branch: snapshot.branch,
+      paket: snapshot.paket,
+      jangkaWaktu: snapshot.jangkaWaktu,
+      nomorJustifikasi: snapshot.nomorJustifikasi,
+      nomorNdePelimpahan: snapshot.nomorNdePelimpahan,
+      lokasi: deepCloneLokasiList(snapshot.lokasi),
+      pelimpahanSnapshot: snapshot,
+      pelimpahanStatus: snapshot.status,
+      updatedAt: new Date().toISOString()
+    };
+    return khsData ? recomputeRecordSummary(merged, khsData) : merged;
+  });
+
+  if (changed) {
+    savePenetapanList(updated);
+  }
+  return { list: updated, changed };
+}
+
+export function buildPenetapanRows(penetapanList, pelimpahanList = [], khsData = null) {
+  const penList = Array.isArray(penetapanList) ? penetapanList : [];
+  const plmList = Array.isArray(pelimpahanList) ? pelimpahanList : [];
+  const plmById = new Map(plmList.map((p) => [normalizePelimpahanId(p.id), p]));
+  const linkedPlmIds = new Set();
+
+  const savedRows = penList.map((pen) => {
+    const rawPlmId = pen?.pelimpahanId ? normalizePelimpahanId(pen.pelimpahanId) : '';
+    if (!rawPlmId) {
+      return {
+        ...pen,
+        rowKey: pen.id,
+        pelimpahanId: '',
+        isFromPelimpahan: false,
+        hasSavedPenetapan: true
+      };
+    }
+    linkedPlmIds.add(rawPlmId);
+    const livePlm = plmById.get(rawPlmId) || null;
+    const source = livePlm || pen.pelimpahanSnapshot || null;
+    if (!source) {
+      return {
+        ...pen,
+        rowKey: pen.id,
+        pelimpahanId: rawPlmId,
+        isFromPelimpahan: true,
+        hasSavedPenetapan: true
+      };
+    }
+    const idArina = String(source.idArina || '').trim();
+    const merged = {
+      ...pen,
+      rowKey: pen.id,
+      pelimpahanId: rawPlmId,
+      idArina,
+      isNonArina: !idArina,
+      namaPekerjaan: source.namaPekerjaan || pen.namaPekerjaan || '-',
+      skema: normalizeSkema(source.skema || pen.skema),
+      khsId: source.khsId || pen.khsId,
+      branch: source.branch || pen.branch,
+      paket: source.paket || pen.paket || 'Paket-9',
+      jangkaWaktu: Number(source.jangkaWaktu) || Number(pen.jangkaWaktu) || 0,
+      nomorJustifikasi: source.nomorJustifikasi || pen.nomorJustifikasi || '-',
+      nomorNdePelimpahan: source.nomorNdePelimpahan || pen.nomorNdePelimpahan || '-',
+      lokasi: deepCloneLokasiList(source.lokasi?.length ? source.lokasi : pen.lokasi),
+      pelimpahanStatus: livePlm?.status || source.status || 'Done',
+      isFromPelimpahan: true,
+      hasSavedPenetapan: true
+    };
+    return khsData ? { ...recomputeRecordSummary(merged, khsData), rowKey: pen.id, isFromPelimpahan: true, hasSavedPenetapan: true, pelimpahanStatus: merged.pelimpahanStatus } : merged;
+  });
+
+  const pendingRows = [];
+  for (const plm of plmList) {
+    if (plm.status !== 'Done') continue;
+    const plmId = normalizePelimpahanId(plm.id);
+    if (linkedPlmIds.has(plmId) || isStageRowSuppressed('penetapan', plmId)) continue;
+    const idArina = String(plm.idArina || '').trim();
+    const virtual = {
+      id: plmId,
+      rowKey: plmId,
+      pelimpahanId: plmId,
+      idArina,
+      isNonArina: !idArina,
+      mitra: '-',
+      namaPekerjaan: plm.namaPekerjaan || '-',
+      nomorSurat: '-',
+      idPr: '',
+      nomorJustifikasi: plm.nomorJustifikasi || '-',
+      nomorNdePelimpahan: plm.nomorNdePelimpahan || '-',
+      branch: plm.branch || '-',
+      paket: plm.paket || 'Paket-9',
+      khsId: plm.khsId || '',
+      skema: normalizeSkema(plm.skema),
+      jangkaWaktu: Number(plm.jangkaWaktu) || 0,
+      tanggalMulai: '',
+      tanggalAkhir: '',
+      nilaiTotal: Number(plm.nilaiTotal) || 0,
+      ppn: Number(plm.ppn) || 0,
+      grandTotal: Number(plm.grandTotal) || 0,
+      nilaiJaminan: Number(plm.nilaiJaminan) || 0,
+      lokasi: deepCloneLokasiList(plm.lokasi),
+      status: 'Create Penetapan',
+      pelimpahanStatus: 'Done',
+      isFromPelimpahan: true,
+      hasSavedPenetapan: false
+    };
+    pendingRows.push(
+      khsData
+        ? {
+            ...recomputeRecordSummary(virtual, khsData),
+            rowKey: plmId,
+            status: 'Create Penetapan',
+            isFromPelimpahan: true,
+            hasSavedPenetapan: false,
+            pelimpahanStatus: 'Done'
+          }
+        : virtual
+    );
+  }
+
+  return [...pendingRows, ...savedRows].sort(compareOspFoWorkflowRows);
+}
+

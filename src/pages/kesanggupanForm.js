@@ -5,7 +5,7 @@ import { escapeHtml, formatNumber, formatRupiah } from '../utils/format.js';
 import {
   computeLopSummaries,
   getKesanggupanDateBounds,
-  KESANGGUPAN_MAX_OFFSET_DAYS,
+  KESANGGUPAN_WINDOW_DAYS,
   validateKesanggupanDate
 } from '../utils/kesanggupanStore.js';
 import {
@@ -112,6 +112,7 @@ export function renderKesanggupanFormPage(container, state, callbacks) {
     tanggalKesanggupan: existing?.tanggalKesanggupan || ''
   };
   let previewVersion = state.lastPdfVersion === 'manual' ? 'manual' : 'myta';
+  let previewBoqOrientation = state.lastManualBoqOrientation === 'landscape' ? 'landscape' : 'portrait';
   let currentPenPdfResult = null;
 
   const lopRowsHtml = summary.lokasis.length
@@ -194,6 +195,33 @@ export function renderKesanggupanFormPage(container, state, callbacks) {
                   Manual
                 </button>
               </div>
+              <div
+                id="ksg-pen-orient-wrap"
+                class="pen-pdf-orient-group"
+                role="group"
+                aria-label="Orientasi BOQ versi manual"
+                ${previewVersion === 'manual' ? '' : 'hidden'}
+              >
+                <span class="pen-pdf-orient-label">BOQ:</span>
+                <div class="pen-pdf-version-tabs">
+                  <button
+                    type="button"
+                    id="ksg-pen-orient-portrait"
+                    class="pen-pdf-ver-btn ${previewBoqOrientation === 'portrait' ? 'is-active' : ''}"
+                    aria-pressed="${previewBoqOrientation === 'portrait'}"
+                  >
+                    Portrait
+                  </button>
+                  <button
+                    type="button"
+                    id="ksg-pen-orient-landscape"
+                    class="pen-pdf-ver-btn ${previewBoqOrientation === 'landscape' ? 'is-active' : ''}"
+                    aria-pressed="${previewBoqOrientation === 'landscape'}"
+                  >
+                    Landscape
+                  </button>
+                </div>
+              </div>
               <a
                 class="btn-compact"
                 id="ksg-pen-pdf-newtab"
@@ -258,7 +286,7 @@ export function renderKesanggupanFormPage(container, state, callbacks) {
                 <span id="ksg-tanggal-hint" class="form-hint">
                   ${
                     bounds.minDate && bounds.maxDate
-                      ? `Rentang berlaku: ${escapeHtml(formatDateSlash(bounds.minDate))} s.d. ${escapeHtml(formatDateSlash(bounds.maxDate))} (tidak boleh sebelum tanggal penetapan, maks. +${KESANGGUPAN_MAX_OFFSET_DAYS} hari).`
+                      ? `Rentang berlaku: ${escapeHtml(formatDateSlash(bounds.minDate))} s.d. ${escapeHtml(formatDateSlash(bounds.maxDate))} (maks. ${KESANGGUPAN_WINDOW_DAYS} hari sejak tanggal penetapan).`
                       : 'Tanggal penetapan belum tersedia.'
                   }
                 </span>
@@ -415,8 +443,15 @@ export function renderKesanggupanFormPage(container, state, callbacks) {
   const pdfNewTabEl = container.querySelector('#ksg-pen-pdf-newtab');
   const pdfDownloadBtn = container.querySelector('#ksg-pen-pdf-download');
 
-  const renderEmbeddedPenetapanPdf = (version) => {
+  const pdfOrientWrap = container.querySelector('#ksg-pen-orient-wrap');
+  const pdfOrientPortraitBtn = container.querySelector('#ksg-pen-orient-portrait');
+  const pdfOrientLandscapeBtn = container.querySelector('#ksg-pen-orient-landscape');
+
+  const renderEmbeddedPenetapanPdf = (version, orientOverride) => {
     previewVersion = version === 'manual' ? 'manual' : 'myta';
+    if (orientOverride === 'portrait' || orientOverride === 'landscape') {
+      previewBoqOrientation = orientOverride;
+    }
     destroyKesanggupanFormResources();
     currentPenPdfResult = null;
 
@@ -424,10 +459,16 @@ export function renderKesanggupanFormPage(container, state, callbacks) {
     pdfMytaBtn?.setAttribute('aria-pressed', String(previewVersion === 'myta'));
     pdfManualBtn?.classList.toggle('is-active', previewVersion === 'manual');
     pdfManualBtn?.setAttribute('aria-pressed', String(previewVersion === 'manual'));
+    if (pdfOrientWrap) pdfOrientWrap.hidden = previewVersion !== 'manual';
+    pdfOrientPortraitBtn?.classList.toggle('is-active', previewBoqOrientation === 'portrait');
+    pdfOrientPortraitBtn?.setAttribute('aria-pressed', String(previewBoqOrientation === 'portrait'));
+    pdfOrientLandscapeBtn?.classList.toggle('is-active', previewBoqOrientation === 'landscape');
+    pdfOrientLandscapeBtn?.setAttribute('aria-pressed', String(previewBoqOrientation === 'landscape'));
 
     try {
       const result = generatePenetapanPdf({
         version: previewVersion,
+        boqOrientation: previewBoqOrientation,
         record: penetapan,
         mitra,
         khsData: state.khsData,
@@ -436,9 +477,16 @@ export function renderKesanggupanFormPage(container, state, callbacks) {
       currentPenPdfResult = result;
       activeEmbeddedPdfUrl = URL.createObjectURL(result.blob);
       callbacks.onPdfVersionChanged?.(previewVersion);
+      if (previewVersion === 'manual') {
+        callbacks.onBoqOrientationChanged?.(previewBoqOrientation);
+      }
 
       if (pdfMetaEl) {
-        pdfMetaEl.textContent = `${result.filename} | ${result.pageCount} halaman A4`;
+        const orientSuffix =
+          previewVersion === 'manual'
+            ? ` | BOQ ${previewBoqOrientation === 'landscape' ? 'Landscape' : 'Portrait'}`
+            : '';
+        pdfMetaEl.textContent = `${result.filename} | ${result.pageCount} halaman A4${orientSuffix}`;
       }
       if (pdfNewTabEl) {
         pdfNewTabEl.href = activeEmbeddedPdfUrl;
@@ -471,13 +519,19 @@ export function renderKesanggupanFormPage(container, state, callbacks) {
     }
   };
 
-  renderEmbeddedPenetapanPdf(previewVersion);
+  renderEmbeddedPenetapanPdf(previewVersion, previewBoqOrientation);
 
   pdfMytaBtn?.addEventListener('click', () => {
     if (previewVersion !== 'myta') renderEmbeddedPenetapanPdf('myta');
   });
   pdfManualBtn?.addEventListener('click', () => {
     if (previewVersion !== 'manual') renderEmbeddedPenetapanPdf('manual');
+  });
+  pdfOrientPortraitBtn?.addEventListener('click', () => {
+    if (previewBoqOrientation !== 'portrait') renderEmbeddedPenetapanPdf('manual', 'portrait');
+  });
+  pdfOrientLandscapeBtn?.addEventListener('click', () => {
+    if (previewBoqOrientation !== 'landscape') renderEmbeddedPenetapanPdf('manual', 'landscape');
   });
   pdfDownloadBtn?.addEventListener('click', () => {
     if (!currentPenPdfResult) return;

@@ -4,9 +4,10 @@ import {
   calculatePenetapanTotals,
   findKhsSheet,
   formatDateSlash,
-  getPaketForBranch
+  resolveRecordPaket
 } from './penetapanStore.js';
 import { formatRupiah } from './format.js';
+import { formatLopDisplayName } from './ospFoValidation.js';
 
 const SKEMA_CODE_BY_PREFIX = {
   '41': 'ZP01',
@@ -22,8 +23,13 @@ const SKEMA_LABEL_BY_CODE = {
   ZP04: 'ZP04 - MATERIAL SEBAGIAN'
 };
 
+const PACKET_PO_UNITS = new Set(['PKT', 'AU', 'LS', 'LOT', 'PAKET', 'LE']);
+const PURE_SERVICE_PO_UNITS = new Set(['AU', 'LS', 'LOT', 'LE']);
+
 const STOP_TOKENS = new Set([
   'R5KDI', 'R5MKS', 'R5PLU', 'R5PAR', 'R5BON', 'R5MDO', 'R5GTO',
+  'R7KDI', 'R7MKS', 'R7PLU', 'R7PAR', 'R7BON', 'R7MDO', 'R7GTO',
+  'R5', 'R7', 'MKS', 'KDI', 'PLU', 'PAR', 'BON', 'MDO', 'GTO',
   'JPP', 'MD', 'KDR', 'MDG', 'PT3', 'PT2', 'NEW', 'DIST', 'DAN',
   'KE', 'DI', 'TO', 'FOR', 'THE', 'OF', 'LOKASI', 'WITEL', 'STO',
   'PENGADAAN', 'PEMASANGAN', 'DAN/ATAU', 'KABEL', 'UDARA', 'PIPA',
@@ -102,7 +108,7 @@ function resolveAreaMaster(area, areaMaster = {}, allowFallbackArea = false) {
   return null;
 }
 
-function formatDateDots(isoOrDots) {
+export function formatDateDots(isoOrDots) {
   const raw = cleanText(isoOrDots);
   const m = raw.match(/^(\d{4})-(\d{2})-(\d{2})$/);
   if (m) return `${m[3]}.${m[2]}.${m[1]}`;
@@ -317,6 +323,7 @@ export function generateDraftPrSap({
 function significantTokens(text) {
   return cleanText(text)
     .toUpperCase()
+    .replace(/['\u2019]/g, '')
     .replace(/[^A-Z0-9.]+/g, ' ')
     .split(/\s+/)
     .filter((tok) => tok.length >= 2 && !STOP_TOKENS.has(tok));
@@ -342,9 +349,9 @@ function companyTokens(name) {
     .filter((t) => t.length >= 2);
 }
 
-function buildPenetapanLocationsForPr(penetapan, khsData) {
+export function buildPenetapanLocationsForPr(penetapan, khsData) {
   const sheet = findKhsSheet(khsData, penetapan?.khsId);
-  const paket = getPaketForBranch(penetapan?.branch, sheet?.pakets || []);
+  const paket = resolveRecordPaket(penetapan, sheet);
   const khsIndex = buildKhsDesignatorIndex(sheet);
   const calc = calculatePenetapanTotals(penetapan?.lokasi || [], khsIndex, paket);
 
@@ -371,7 +378,8 @@ function buildPenetapanLocationsForPr(penetapan, khsData) {
     }
 
     return {
-      lop: lop.namaLop,
+      lop: formatLopDisplayName(lop.namaLop, lop.siteId),
+      siteId: lop.siteId || '',
       wbs: lop.wbs,
       pid: lop.pid,
       service_total: serviceTotal,
@@ -381,6 +389,98 @@ function buildPenetapanLocationsForPr(penetapan, khsData) {
   });
 
   return { paket, sheet, locations, calc };
+}
+
+export function buildPenetapanDraftPrSap({
+  penetapan,
+  khsData,
+  sapData,
+  icppStatus = 'AUTO'
+}) {
+  const { paket, sheet, locations, calc } = buildPenetapanLocationsForPr(penetapan, khsData);
+  const deliveryDateIso =
+    penetapan?.tanggalAkhir || addDaysIso(penetapan?.tanggalMulai, penetapan?.jangkaWaktu);
+  const deliveryDate = formatDateDots(deliveryDateIso);
+
+  const activeLocations = [];
+  const skippedEmptyLops = [];
+  for (const loc of locations) {
+    const hasQtyItem = (loc.boq_items || []).some((it) => (Number(it?.qty) || 0) > 0);
+    const hasValue = (Number(loc.service_total) || 0) > 0 || (Number(loc.material_total) || 0) > 0;
+    if (hasQtyItem || hasValue) {
+      activeLocations.push(loc);
+    } else {
+      skippedEmptyLops.push(loc);
+    }
+  }
+
+  if (!activeLocations.length) {
+    return {
+      rows: [],
+      summary: {
+        totalRows: 0,
+        serviceTotal: 0,
+        materialTotal: 0,
+        grandTotal: 0,
+        icppLopCount: 0,
+        nonIcppLopCount: 0,
+        warnings: [],
+        usedFallbackArea: false,
+        plant: '-',
+        pgr: '-'
+      },
+      paket,
+      sheet,
+      deliveryDate,
+      boqTotal: calc.total,
+      reconciled: calc.total === 0,
+      skippedEmptyLops,
+      warnings: []
+    };
+  }
+
+  const prResult = generateDraftPrSap({
+    locations: activeLocations,
+    icppStatus,
+    area: penetapan?.branch || 'Makassar',
+    deliveryDate: deliveryDateIso,
+    sapData,
+    allowFallbackArea: true
+  });
+
+  const warnings = [...(prResult.summary.warnings || [])];
+  if (prResult.summary.usedFallbackArea) {
+    warnings.push(
+      `Area "${penetapan?.branch || '-'}" belum tercatat di master CORE DATA_SAP_&_WH.xlsx; menggunakan Plant ${prResult.summary.plant} / PGR ${prResult.summary.pgr} sebagai fallback sementara.`
+    );
+  }
+  if (!deliveryDateIso) {
+    warnings.push(
+      'Delivery Date masih kosong. Lengkapi Tanggal Surat Penetapan dan Jangka Waktu agar terisi otomatis.'
+    );
+  }
+  if (activeLocations.some((loc) => cleanText(loc.lop) === '-')) {
+    warnings.push(
+      "Ada LOP belum terdaftar di master PID sehingga Short Text sementara bernilai '-'."
+    );
+  }
+  if (skippedEmptyLops.length > 0) {
+    warnings.push(
+      `${skippedEmptyLops.length} WBS belum memiliki item BOQ berkuantitas > 0 sehingga belum dikonversi.`
+    );
+  }
+
+  return {
+    rows: prResult.rows,
+    summary: prResult.summary,
+    paket,
+    sheet,
+    deliveryDate,
+    boqTotal: calc.total,
+    reconciled: prResult.summary.grandTotal === calc.total,
+    skippedEmptyLops,
+    warnings
+  };
 }
 
 function normalizeMaterialHintText(prRow, sapData) {
@@ -425,7 +525,7 @@ export function validatePoAgainstPenetapan({
   const expectedEndFromPenetapan =
     penetapan?.tanggalAkhir || addDaysIso(penetapan?.tanggalMulai, penetapan?.jangkaWaktu);
 
-  // 1. PO Number & Skema check (41=ZP01, 42=ZP02, 43=ZP03, 44=ZP04).
+  // PO prefix maps to scheme: 41=ZP01, 42=ZP02, 43=ZP03, 44=ZP04.
   if (!/^\d{10}$/.test(String(poData?.poId || ''))) {
     const msg = `ID PO SAP "${poData?.poId || '-'}" tidak terdiri dari 10 digit angka.`;
     errors.push(msg);
@@ -447,7 +547,7 @@ export function validatePoAgainstPenetapan({
     });
   }
 
-  // 2. PO Date check (must not precede Penetapan or Kesanggupan).
+  // PO date must not precede Penetapan or Kesanggupan.
   const poDate = poData?.poDateIso || '';
   const tglPen = penetapan?.tanggalMulai || '';
   const tglKsg = kesanggupan?.tanggalKesanggupan || '';
@@ -478,7 +578,7 @@ export function validatePoAgainstPenetapan({
     });
   }
 
-  // 3. Delivery Date check (must match end of project period).
+  // Delivery date must match the end of the project period.
   const uniqueDlvr = Array.isArray(poData?.deliveryDates) ? poData.deliveryDates : [];
   const allowedEnds = new Set([expectedEndFromPo, expectedEndFromPenetapan].filter(Boolean));
   if (!uniqueDlvr.length) {
@@ -505,7 +605,7 @@ export function validatePoAgainstPenetapan({
     });
   }
 
-  // 4. PO Amount check (exact match before PPn).
+  // PO amount is compared before PPn.
   const actualAmount = Number(poData?.poAmount) || 0;
   const amountDiff = actualAmount - expectedTotal;
   if (amountDiff !== 0) {
@@ -521,7 +621,6 @@ export function validatePoAgainstPenetapan({
     });
   }
 
-  // 5. Generate expected PR SAP rows and reconcile against PO line items.
   let prResult = { rows: [], summary: { serviceTotal: 0, materialTotal: 0, grandTotal: 0, warnings: [] } };
   try {
     prResult = generateDraftPrSap({
@@ -561,32 +660,43 @@ export function validatePoAgainstPenetapan({
     issues: []
   }));
 
-  const isPktItem = (poIt) => cleanText(poIt.satuan).toUpperCase() === 'PKT';
+  const getPoUnit = (poIt) => cleanText(poIt?.satuan).toUpperCase();
+  const isPacketPoItem = (poIt) => PACKET_PO_UNITS.has(getPoUnit(poIt));
+  const isPureServicePoItem = (poIt) => PURE_SERVICE_PO_UNITS.has(getPoUnit(poIt));
   const expectedPktRows = prResult.rows.filter((r) => r.unit === 'PKT');
   const expectedMatRows = prResult.rows.filter((r) => r.unit !== 'PKT');
 
-  // Match PKT lines (Service P002 and Material Bundle/Fallback P001).
-  for (const prRow of expectedPktRows) {
-    let bestIdx = -1;
-    let bestScore = -1;
-
-    for (let i = 0; i < poItems.length; i += 1) {
-      if (usedPoIndices.has(i)) continue;
-      const poIt = poItems[i];
-      if (!isPktItem(poIt)) continue;
+  // Assign highest-scoring pairs globally so exact matches are not stolen by earlier rows.
+  const pktCandidates = [];
+  for (let prIdx = 0; prIdx < expectedPktRows.length; prIdx += 1) {
+    const prRow = expectedPktRows[prIdx];
+    for (let poIdx = 0; poIdx < poItems.length; poIdx += 1) {
+      const poIt = poItems[poIdx];
+      if (!isPacketPoItem(poIt)) continue;
       const sim = tokenOverlapScore(prRow.short_text, poIt.description);
-      const exactPrice = Number(poIt.jumlahHarga) === Number(prRow.total);
-      const closePrice = Math.abs(Number(poIt.jumlahHarga) - Number(prRow.total)) <= 1;
-      const score = (exactPrice ? 100 : closePrice ? 90 : 0) + sim * 50;
-      if (score > bestScore && (exactPrice || sim >= 0.4)) {
-        bestScore = score;
-        bestIdx = i;
-      }
+      const priceDiff = Math.abs(Number(poIt.jumlahHarga) - Number(prRow.total));
+      const exactPrice = priceDiff === 0;
+      const closePrice = priceDiff <= 1;
+      if (!exactPrice && !closePrice && sim < 0.4) continue;
+      const relPenalty = exactPrice ? 0 : Math.min(priceDiff / Math.max(Number(prRow.total) || 1, 1), 1) * 20;
+      const score = (exactPrice ? 1000 : closePrice ? 900 : 0) + sim * 100 - relPenalty;
+      pktCandidates.push({ prIdx, poIdx, score });
     }
+  }
+  pktCandidates.sort((a, b) => b.score - a.score || a.prIdx - b.prIdx || a.poIdx - b.poIdx);
+  const matchedPktByPr = new Map();
+  for (const cand of pktCandidates) {
+    if (matchedPktByPr.has(cand.prIdx) || usedPoIndices.has(cand.poIdx)) continue;
+    matchedPktByPr.set(cand.prIdx, cand.poIdx);
+    usedPoIndices.add(cand.poIdx);
+  }
 
+  for (let prIdx = 0; prIdx < expectedPktRows.length; prIdx += 1) {
+    const prRow = expectedPktRows[prIdx];
+    const bestIdx = matchedPktByPr.has(prIdx) ? matchedPktByPr.get(prIdx) : -1;
     const lopTarget = lopAcc[prRow.lopIndex];
+
     if (bestIdx !== -1) {
-      usedPoIndices.add(bestIdx);
       const poIt = poItems[bestIdx];
       const priceOk = Number(poIt.jumlahHarga) === Number(prRow.total);
       const qtyOk = Number(poIt.volume) === Number(prRow.qty);
@@ -624,41 +734,52 @@ export function validatePoAgainstPenetapan({
     }
   }
 
-  // Match itemized ICPP material lines against non-PKT PO items.
-  for (const prRow of expectedMatRows) {
-    const hintText = normalizeMaterialHintText(prRow, sapData);
-    let bestIdx = -1;
-    let bestScore = -1;
-
-    for (let i = 0; i < poItems.length; i += 1) {
-      if (usedPoIndices.has(i)) continue;
-      const poIt = poItems[i];
-      if (isPktItem(poIt)) continue;
+  // Exclude pure service units (AU/LS/LOT/LE) from itemized ICPP material matching.
+  const matCandidates = [];
+  const hintTexts = expectedMatRows.map((prRow) => normalizeMaterialHintText(prRow, sapData));
+  for (let prIdx = 0; prIdx < expectedMatRows.length; prIdx += 1) {
+    const prRow = expectedMatRows[prIdx];
+    const hintText = hintTexts[prIdx];
+    const sapIdNorm = normalizeDesignator(prRow.material_sap_id);
+    const khsNorm = normalizeDesignator(prRow.designator_khs);
+    for (let poIdx = 0; poIdx < poItems.length; poIdx += 1) {
+      if (usedPoIndices.has(poIdx)) continue;
+      const poIt = poItems[poIdx];
+      if (isPureServicePoItem(poIt)) continue;
 
       const priceExact = Number(poIt.hargaSatuan) === Number(prRow.unit_price);
       const qtyExact = Number(poIt.volume) === Number(prRow.qty);
-      const codeMatch =
-        normalizeDesignator(poIt.description).includes(normalizeDesignator(prRow.material_sap_id)) ||
-        normalizeDesignator(poIt.description).includes(normalizeDesignator(prRow.designator_khs));
+      const poDescNorm = normalizeDesignator(poIt.description);
+      const codeMatch = Boolean(
+        (sapIdNorm && poDescNorm.includes(sapIdNorm)) ||
+        (khsNorm && poDescNorm.includes(khsNorm))
+      );
       const sim = tokenOverlapScore(hintText, poIt.description);
 
-      let score = 0;
-      if (priceExact && qtyExact) score += 100;
-      else if (priceExact) score += 60;
-      if (codeMatch) score += 45;
-      score += sim * 25;
+      // Unclaimed PKT/PAKET PO rows require code and price agreement to match a material line.
+      const eligible = isPacketPoItem(poIt)
+        ? codeMatch && priceExact
+        : (priceExact && qtyExact) || codeMatch || (priceExact && sim >= 0.25);
+      if (!eligible) continue;
 
-      // Require strong price+qty alignment or code/description match to avoid false positives.
-      const eligible = (priceExact && qtyExact) || codeMatch || (priceExact && sim >= 0.25);
-      if (eligible && score > bestScore) {
-        bestScore = score;
-        bestIdx = i;
-      }
+      const score = (priceExact && qtyExact ? 100 : priceExact ? 60 : 0) + (codeMatch ? 45 : 0) + sim * 25;
+      matCandidates.push({ prIdx, poIdx, score });
     }
+  }
+  matCandidates.sort((a, b) => b.score - a.score || a.prIdx - b.prIdx || a.poIdx - b.poIdx);
+  const matchedMatByPr = new Map();
+  for (const cand of matCandidates) {
+    if (matchedMatByPr.has(cand.prIdx) || usedPoIndices.has(cand.poIdx)) continue;
+    matchedMatByPr.set(cand.prIdx, cand.poIdx);
+    usedPoIndices.add(cand.poIdx);
+  }
 
+  for (let prIdx = 0; prIdx < expectedMatRows.length; prIdx += 1) {
+    const prRow = expectedMatRows[prIdx];
+    const bestIdx = matchedMatByPr.has(prIdx) ? matchedMatByPr.get(prIdx) : -1;
     const lopTarget = lopAcc[prRow.lopIndex];
+
     if (bestIdx !== -1) {
-      usedPoIndices.add(bestIdx);
       const poIt = poItems[bestIdx];
       const priceOk = Number(poIt.hargaSatuan) === Number(prRow.unit_price);
       const qtyOk = Number(poIt.volume) === Number(prRow.qty);
@@ -694,6 +815,8 @@ export function validatePoAgainstPenetapan({
       });
     }
   }
+
+  lineComparisons.sort((a, b) => (a.prRow?.item_line || 0) - (b.prRow?.item_line || 0));
 
   const unmatchedPoItems = poItems.filter((_, idx) => !usedPoIndices.has(idx));
   const designatorErrors = [];
@@ -734,7 +857,6 @@ export function validatePoAgainstPenetapan({
     });
   }
 
-  // Non-blocking vendor name alignment warning.
   if (poData?.vendorName && penetapan?.mitra) {
     const a = new Set(companyTokens(penetapan.mitra));
     const b = new Set(companyTokens(poData.vendorName));

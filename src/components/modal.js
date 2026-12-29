@@ -41,7 +41,21 @@ import {
   downloadPesananPdf,
   generatePesananPdf
 } from '../utils/pesananPdf.js';
-import { formatOspFoId } from '../utils/ospFoIds.js';
+import {
+  downloadBaAbdPdf,
+  downloadBautPdf,
+  generateBaAbdPdf,
+  generateBautPdf
+} from '../utils/utAbdPdf.js';
+import {
+  downloadAktualPdfByType,
+  generateAktualPdfByType
+} from '../utils/aktualPdf.js';
+import {
+  computeUtAbdGrouping,
+  resolveDeliveryDateIso
+} from '../utils/utAbdStore.js';
+import { formatOspFoId, normalizeUtAbdId } from '../utils/ospFoIds.js';
 import {
   NAKER_CATEGORIES,
   createNakerRecord,
@@ -236,6 +250,193 @@ export function openConfirmDeleteModal({
     dialog.showModal();
   }
   cancelBtn?.focus();
+}
+
+let pinDeleteModalEl = null;
+
+function getPinDeleteModal() {
+  if (pinDeleteModalEl) return pinDeleteModalEl;
+  pinDeleteModalEl = document.createElement('dialog');
+  pinDeleteModalEl.id = 'pin-delete-modal';
+  pinDeleteModalEl.className = 'modal-dialog modal-dialog-confirm';
+  pinDeleteModalEl.setAttribute('closedby', 'closerequest');
+  pinDeleteModalEl.setAttribute('aria-labelledby', 'pin-delete-heading');
+  pinDeleteModalEl.setAttribute('aria-describedby', 'pin-delete-desc');
+  pinDeleteModalEl.addEventListener('close', () => {
+    pinDeleteModalEl.returnValue = '';
+  });
+  installClosedByFallback(pinDeleteModalEl);
+  document.body.appendChild(pinDeleteModalEl);
+  return pinDeleteModalEl;
+}
+
+export function openPinDeleteModal({
+  title = 'Hapus Pekerjaan?',
+  message = 'Pekerjaan ini beserta seluruh data terkait di setiap halaman list akan dihapus permanen.',
+  jobTitle = '-',
+  mitra = '-',
+  affectedEntries = [],
+  expectedPin = '1608',
+  onConfirm
+} = {}) {
+  const dialog = getPinDeleteModal();
+  const affectedHtml = affectedEntries.length
+    ? `
+      <div class="confirm-item-list pin-affected-list" aria-label="Daftar data lintas halaman yang akan dihapus">
+        ${affectedEntries
+          .map(
+            (entry) => `
+              <div class="confirm-item-entry">
+                <span class="confirm-item-name">${escapeHtml(entry.stage)} ${escapeHtml(entry.id)}</span>
+                <span class="confirm-item-meta">${escapeHtml(entry.status || '-')}</span>
+              </div>
+            `
+          )
+          .join('')}
+      </div>
+    `
+    : '';
+
+  dialog.innerHTML = `
+    <div class="modal-header">
+      <div class="confirm-header-title">
+        <span class="confirm-icon-badge">${iconSpan('alertTriangle')}</span>
+        <h1 id="pin-delete-heading" class="modal-title">${escapeHtml(title)}</h1>
+      </div>
+      <form method="dialog">
+        <button type="submit" value="cancel" class="icon-btn" aria-label="Tutup dialog hapus">
+          ${iconSpan('close')}
+        </button>
+      </form>
+    </div>
+    <form id="pin-delete-form" novalidate>
+      <div class="modal-body">
+        <p id="pin-delete-desc" class="confirm-message">${escapeHtml(message)}</p>
+        <div class="pin-job-summary">
+          <div class="pin-job-name">${escapeHtml(jobTitle || '-')}</div>
+          ${mitra && mitra !== '-' ? `<div class="pin-job-meta">Mitra: ${escapeHtml(mitra)}</div>` : ''}
+        </div>
+        ${affectedHtml}
+        <div class="pin-delete-field">
+          <label class="form-label" for="pin-delete-input">Masukkan Sandi 4 Digit <span class="form-required" aria-hidden="true">*</span></label>
+          <div class="pin-delete-input-wrap">
+            <input
+              id="pin-delete-input"
+              name="deletePin"
+              type="password"
+              inputmode="numeric"
+              pattern="\\d{4}"
+              maxlength="4"
+              autocomplete="off"
+              autocorrect="off"
+              autocapitalize="none"
+              spellcheck="false"
+              enterkeyhint="done"
+              placeholder="4 digit sandi"
+              class="form-input pin-delete-input tabular-nums"
+              required
+              aria-invalid="false"
+              aria-describedby="pin-delete-hint pin-delete-err"
+              autofocus
+            />
+            <button
+              type="button"
+              id="pin-delete-toggle-vis"
+              class="pin-delete-toggle"
+              aria-pressed="false"
+              aria-label="Tampilkan sandi"
+            >
+              ${iconSpan('eye')}
+            </button>
+          </div>
+          <span id="pin-delete-hint" class="form-hint">Penghapusan memerlukan verifikasi 4 digit sandi. Tindakan ini tidak dapat dibatalkan.</span>
+          <span id="pin-delete-err" class="field-error-msg" role="alert"></span>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <div class="modal-footer-split">
+          <button type="button" class="btn btn-secondary" id="pin-delete-cancel-btn">Batal</button>
+          <button type="submit" class="btn btn-danger" id="pin-delete-submit-btn">
+            ${iconSpan('trash')}Hapus Permanen
+          </button>
+        </div>
+      </div>
+    </form>
+  `;
+
+  const form = dialog.querySelector('#pin-delete-form');
+  const pinInput = dialog.querySelector('#pin-delete-input');
+  const errEl = dialog.querySelector('#pin-delete-err');
+  const toggleBtn = dialog.querySelector('#pin-delete-toggle-vis');
+  const cancelBtn = dialog.querySelector('#pin-delete-cancel-btn');
+  const submitBtn = dialog.querySelector('#pin-delete-submit-btn');
+
+  const clearErr = () => {
+    if (pinInput) {
+      pinInput.classList.remove('is-invalid');
+      pinInput.setAttribute('aria-invalid', 'false');
+    }
+    if (errEl) errEl.textContent = '';
+  };
+
+  const setErr = (msg) => {
+    if (pinInput) {
+      pinInput.classList.add('is-invalid');
+      pinInput.setAttribute('aria-invalid', 'true');
+    }
+    if (errEl) errEl.textContent = msg;
+  };
+
+  toggleBtn?.addEventListener('click', () => {
+    if (!pinInput) return;
+    const isHidden = pinInput.type === 'password';
+    pinInput.type = isHidden ? 'text' : 'password';
+    toggleBtn.setAttribute('aria-pressed', String(isHidden));
+    toggleBtn.setAttribute('aria-label', isHidden ? 'Sembunyikan sandi' : 'Tampilkan sandi');
+    pinInput.focus();
+  });
+
+  pinInput?.addEventListener('input', () => {
+    clearErr();
+  });
+
+  cancelBtn?.addEventListener('click', () => {
+    dialog.close('cancel');
+  });
+
+  form?.addEventListener('submit', async (event) => {
+    event.preventDefault();
+    const raw = String(pinInput?.value || '').trim();
+    if (!/^\d{4}$/.test(raw)) {
+      setErr('Masukkan 4 digit sandi untuk menghapus pekerjaan.');
+      pinInput?.focus();
+      return;
+    }
+    if (raw !== String(expectedPin)) {
+      setErr('Sandi salah. Penghapusan tidak dapat dilanjutkan.');
+      pinInput?.focus();
+      pinInput?.select();
+      return;
+    }
+    if (submitBtn) submitBtn.disabled = true;
+    if (cancelBtn) cancelBtn.disabled = true;
+    if (pinInput) pinInput.disabled = true;
+    try {
+      await onConfirm?.();
+      if (dialog.open) dialog.close('confirm');
+    } catch (err) {
+      if (submitBtn) submitBtn.disabled = false;
+      if (cancelBtn) cancelBtn.disabled = false;
+      if (pinInput) pinInput.disabled = false;
+      setErr(err?.message || 'Gagal menghapus pekerjaan. Silakan coba lagi.');
+      pinInput?.focus();
+    }
+  });
+
+  if (!dialog.open) {
+    dialog.showModal();
+  }
+  pinInput?.focus();
 }
 
 function renderAndOpen({ title, subtitle, badgeHtml = '', bodyHtml, footerHtml = '', wide = false, closedBy = 'any', onMount }) {
@@ -2089,7 +2290,7 @@ function formatPidModalDate(raw) {
   return text;
 }
 
-export function openPidDetailModal(record) {
+export function openPidDetailModal(record, options = {}) {
   if (!record) return;
   const upperStatus = String(record.status || '').trim().toUpperCase();
   let badgeClass = 'badge-neutral';
@@ -2100,11 +2301,13 @@ export function openPidDetailModal(record) {
 
   const hasWbs = Boolean(record.wbs && record.wbs !== '-');
   const titleText = record.projectId && record.projectId !== '-' ? record.projectId : (record.wbs || `Project #${record.no}`);
+  const manualBadge = record.isManual ? `<span class="badge badge-neutral">Manual</span>` : '';
+  const statusBadge = record.status ? `<span class="badge ${badgeClass}">${escapeHtml(record.status)}</span>` : '';
 
   renderAndOpen({
     title: titleText,
     subtitle: record.nama || 'Detail Project ID',
-    badgeHtml: record.status ? `<span class="badge ${badgeClass}">${escapeHtml(record.status)}</span>` : '',
+    badgeHtml: `${statusBadge}${manualBadge}`,
     wide: true,
     closedBy: 'any',
     bodyHtml: `
@@ -2172,15 +2375,22 @@ export function openPidDetailModal(record) {
       </div>
     `,
     footerHtml: `
-      <div class="modal-footer-split">
+      <div class="${record.isManual ? 'modal-footer-between' : 'modal-footer-split'}">
         ${
-          hasWbs
-            ? `<button type="button" class="btn btn-primary" id="copy-pid-wbs-btn">${iconSpan('copy')}Salin WBS</button>`
+          record.isManual
+            ? `<button type="button" class="btn btn-danger" id="delete-manual-pid-btn">${iconSpan('trash')}Hapus PID Manual</button>`
             : ''
         }
-        <form method="dialog">
-          <button type="submit" value="close" class="btn btn-secondary">Tutup</button>
-        </form>
+        <div class="modal-footer-group">
+          ${
+            hasWbs
+              ? `<button type="button" class="btn btn-primary" id="copy-pid-wbs-btn">${iconSpan('copy')}Salin WBS</button>`
+              : ''
+          }
+          <form method="dialog">
+            <button type="submit" value="close" class="btn btn-secondary">Tutup</button>
+          </form>
+        </div>
       </div>
     `,
     onMount: (dlg) => {
@@ -2196,6 +2406,272 @@ export function openPidDetailModal(record) {
         window.setTimeout(() => {
           if (document.body.contains(copyBtn)) copyBtn.innerHTML = original;
         }, 2200);
+      });
+
+      dlg.querySelector('#delete-manual-pid-btn')?.addEventListener('click', () => {
+        dlg.close('delete');
+        openConfirmDeleteModal({
+          title: `Hapus PID Manual ${record.wbs}?`,
+          message: `Baris PID "${record.nama || record.wbs}" yang ditambahkan secara manual akan dihapus dari data lokal browser.`,
+          confirmLabel: 'Ya, Hapus PID',
+          warningNote: 'Data PID bawaan Excel tidak terpengaruh.',
+          onConfirm: () => {
+            options.onDeleteManualPid?.(record);
+          }
+        });
+      });
+    }
+  });
+}
+
+export function openAddPidModal({ pidData, onPidAdd } = {}) {
+  const meta = pidData?.meta || {};
+  const listHtml = (items) =>
+    [...new Set((items || []).filter(Boolean))]
+      .map((val) => `<option value="${escapeHtml(val)}"></option>`)
+      .join('');
+
+  const statusDefaults = ['Active', 'INIT', 'BAST', 'BAST New', 'Close', 'Cancel'];
+  const statusOptions = [...new Set([...statusDefaults, ...(meta.statusList || [])])];
+
+  renderAndOpen({
+    title: 'Tambah PID Baru',
+    subtitle: 'Tambahkan Project ID & WBS SAP secara manual. Data tersimpan lokal dan langsung tersedia di lookup Pelimpahan & Penetapan.',
+    wide: true,
+    closedBy: 'none',
+    bodyHtml: `
+      <form id="pid-add-form" novalidate aria-labelledby="modal-heading">
+        <div class="edit-form-grid">
+          <div class="form-field">
+            <label class="form-label" for="add-pid-wbs">Project ID SAP (WBS) <span class="form-required" aria-hidden="true">*</span></label>
+            <input
+              id="add-pid-wbs"
+              name="wbs"
+              class="form-input tabular-nums"
+              type="text"
+              placeholder="Contoh: 26KT07R755-0099"
+              required
+              autofocus
+              autocorrect="off"
+              autocapitalize="characters"
+              spellcheck="false"
+              aria-invalid="false"
+              data-error="add-pid-wbs-err"
+              data-required-msg="Project ID SAP (WBS) wajib diisi."
+            />
+            <span id="add-pid-wbs-err" class="field-error-msg"></span>
+          </div>
+
+          <div class="form-field">
+            <label class="form-label" for="add-pid-project-id">Project ID <span class="form-required" aria-hidden="true">*</span></label>
+            <input
+              id="add-pid-project-id"
+              name="projectId"
+              class="form-input tabular-nums"
+              type="text"
+              placeholder="Contoh: TIF-20001/2026"
+              required
+              autocorrect="off"
+              autocapitalize="none"
+              spellcheck="false"
+              aria-invalid="false"
+              data-error="add-pid-project-id-err"
+              data-required-msg="Project ID wajib diisi."
+            />
+            <span id="add-pid-project-id-err" class="field-error-msg"></span>
+          </div>
+
+          <div class="form-field span-2">
+            <label class="form-label" for="add-pid-nama">Nama Project <span class="form-required" aria-hidden="true">*</span></label>
+            <input
+              id="add-pid-nama"
+              name="nama"
+              class="form-input"
+              type="text"
+              placeholder="Contoh: R5MKS PT3 MD TAMALANREA 2026"
+              required
+              aria-invalid="false"
+              data-error="add-pid-nama-err"
+              data-required-msg="Nama Project wajib diisi."
+            />
+            <span id="add-pid-nama-err" class="field-error-msg"></span>
+          </div>
+
+          <div class="form-field">
+            <label class="form-label" for="add-pid-status">Status Project</label>
+            <select id="add-pid-status" name="status" class="form-select">
+              ${statusOptions
+                .map(
+                  (st) => `<option value="${escapeHtml(st)}" ${st === 'Active' ? 'selected' : ''}>${escapeHtml(st)}</option>`
+                )
+                .join('')}
+            </select>
+          </div>
+
+          <div class="form-field">
+            <label class="form-label" for="add-pid-portofolio">Portofolio</label>
+            <input id="add-pid-portofolio" name="portofolio" class="form-input" type="text" list="pid-portofolio-list" placeholder="Opsional" />
+            <datalist id="pid-portofolio-list">${listHtml(meta.portofolioList)}</datalist>
+          </div>
+
+          <div class="form-field">
+            <label class="form-label" for="add-pid-program">Program</label>
+            <input id="add-pid-program" name="program" class="form-input" type="text" list="pid-program-list" placeholder="Opsional" />
+            <datalist id="pid-program-list">${listHtml(meta.programList)}</datalist>
+          </div>
+
+          <div class="form-field">
+            <label class="form-label" for="add-pid-kontrak">Nomor Kontrak</label>
+            <input id="add-pid-kontrak" name="nomorKontrak" class="form-input tabular-nums" type="text" placeholder="Opsional" autocorrect="off" spellcheck="false" />
+          </div>
+
+          <div class="form-field">
+            <label class="form-label" for="add-pid-eksekusi">Jenis Eksekusi</label>
+            <input id="add-pid-eksekusi" name="jenisEksekusi" class="form-input" type="text" placeholder="Contoh: Kemitraan" />
+          </div>
+
+          <div class="form-field">
+            <label class="form-label" for="add-pid-tipe">Tipe Project</label>
+            <input id="add-pid-tipe" name="tipeProject" class="form-input" type="text" placeholder="Contoh: Unit Price" />
+          </div>
+
+          <div class="form-field">
+            <label class="form-label" for="add-pid-pm">PM</label>
+            <input id="add-pid-pm" name="pm" class="form-input" type="text" placeholder="Opsional" />
+          </div>
+
+          <div class="form-field">
+            <label class="form-label" for="add-pid-customer">Customer</label>
+            <input id="add-pid-customer" name="customer" class="form-input" type="text" list="pid-customer-list" placeholder="Opsional" />
+            <datalist id="pid-customer-list">${listHtml(meta.customerList)}</datalist>
+          </div>
+
+          <div class="form-field">
+            <label class="form-label" for="add-pid-fase">Fase</label>
+            <input id="add-pid-fase" name="fase" class="form-input" type="text" list="pid-fase-list" placeholder="Contoh: Executing" />
+            <datalist id="pid-fase-list">${listHtml(meta.faseList)}</datalist>
+          </div>
+
+          <div class="form-field">
+            <label class="form-label" for="add-pid-mulai">Tanggal Mulai</label>
+            <input id="add-pid-mulai" name="tanggalMulai" class="form-input tabular-nums" type="date" />
+          </div>
+
+          <div class="form-field">
+            <label class="form-label" for="add-pid-selesai">Tanggal Selesai</label>
+            <input
+              id="add-pid-selesai"
+              name="tanggalSelesai"
+              class="form-input tabular-nums"
+              type="date"
+              aria-invalid="false"
+              data-error="add-pid-selesai-err"
+            />
+            <span id="add-pid-selesai-err" class="field-error-msg"></span>
+          </div>
+        </div>
+        <p id="pid-add-form-error" class="confirm-warning-note" role="alert" hidden></p>
+      </form>
+    `,
+    footerHtml: `
+      <div class="modal-footer-split">
+        <button type="button" class="btn btn-secondary" id="pid-add-cancel-btn">Batal</button>
+        <button type="submit" form="pid-add-form" class="btn btn-primary" id="pid-add-submit-btn">
+          ${iconSpan('check')}Simpan PID
+        </button>
+      </div>
+    `,
+    onMount: (dlg) => {
+      const form = dlg.querySelector('#pid-add-form');
+      const cancelBtn = dlg.querySelector('#pid-add-cancel-btn');
+      const submitBtn = dlg.querySelector('#pid-add-submit-btn');
+      const formErrEl = dlg.querySelector('#pid-add-form-error');
+      const wbsEl = dlg.querySelector('#add-pid-wbs');
+      const pidEl = dlg.querySelector('#add-pid-project-id');
+      const namaEl = dlg.querySelector('#add-pid-nama');
+      const mulaiEl = dlg.querySelector('#add-pid-mulai');
+      const selesaiEl = dlg.querySelector('#add-pid-selesai');
+
+      const showErr = (msg) => {
+        if (!formErrEl) return;
+        formErrEl.hidden = !msg;
+        formErrEl.textContent = msg || '';
+      };
+
+      const editedFields = new Set();
+      [wbsEl, pidEl, namaEl].forEach((field) => {
+        field?.addEventListener('input', () => {
+          editedFields.add(field);
+          if (field.classList.contains('is-invalid')) clearFieldInvalid(field);
+          showErr('');
+        });
+        field?.addEventListener('blur', () => {
+          if (editedFields.has(field)) validateFormField(field);
+        });
+      });
+
+      const clearDateErr = () => {
+        if (selesaiEl?.classList.contains('is-invalid')) clearFieldInvalid(selesaiEl);
+        showErr('');
+      };
+      mulaiEl?.addEventListener('input', clearDateErr);
+      selesaiEl?.addEventListener('input', clearDateErr);
+
+      cancelBtn?.addEventListener('click', () => dlg.close('cancel'));
+
+      form?.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        showErr('');
+
+        let firstInvalid = null;
+        for (const field of [wbsEl, pidEl, namaEl]) {
+          if (field && !validateFormField(field) && !firstInvalid) {
+            firstInvalid = field;
+          }
+        }
+        if (firstInvalid) {
+          firstInvalid.focus();
+          return;
+        }
+
+        const fd = new FormData(form);
+        const payload = {
+          wbs: String(fd.get('wbs') || '').trim().toUpperCase(),
+          projectId: String(fd.get('projectId') || '').trim(),
+          nama: String(fd.get('nama') || '').trim(),
+          status: String(fd.get('status') || 'Active').trim(),
+          portofolio: String(fd.get('portofolio') || '').trim(),
+          program: String(fd.get('program') || '').trim(),
+          nomorKontrak: String(fd.get('nomorKontrak') || '').trim(),
+          jenisEksekusi: String(fd.get('jenisEksekusi') || '').trim(),
+          tipeProject: String(fd.get('tipeProject') || '').trim(),
+          pm: String(fd.get('pm') || '').trim(),
+          customer: String(fd.get('customer') || '').trim(),
+          fase: String(fd.get('fase') || '').trim(),
+          tanggalMulai: String(fd.get('tanggalMulai') || '').trim(),
+          tanggalSelesai: String(fd.get('tanggalSelesai') || '').trim()
+        };
+
+        submitBtn.disabled = true;
+        const result = await onPidAdd?.(payload);
+        submitBtn.disabled = false;
+
+        if (!result?.ok) {
+          const targetMap = {
+            wbs: wbsEl,
+            projectId: pidEl,
+            nama: namaEl,
+            tanggalSelesai: selesaiEl
+          };
+          const errTarget = targetMap[result?.field] || wbsEl;
+          if (errTarget) {
+            setFieldInvalid(errTarget, result?.error || 'Data PID tidak valid.');
+            errTarget.focus();
+          }
+          showErr(result?.error || 'Gagal menyimpan PID manual.');
+          return;
+        }
+        dlg.close('save');
       });
     }
   });
@@ -2393,18 +2869,24 @@ export function openPenetapanPdfModal({
   khsData,
   nakerData,
   initialVersion = 'myta',
+  initialBoqOrientation = 'portrait',
   onVersionUsed,
+  onBoqOrientationUsed,
   onToast
 } = {}) {
   if (!record) return;
   const dialog = getPdfModal();
   activePdfModalOnClose = null;
   let currentVersion = initialVersion === 'manual' ? 'manual' : 'myta';
+  let currentBoqOrientation = initialBoqOrientation === 'landscape' ? 'landscape' : 'portrait';
   let currentResult = null;
   let currentUrl = null;
 
-  const renderVersion = (version) => {
+  const renderVersion = (version, orientOverride) => {
     currentVersion = version === 'manual' ? 'manual' : 'myta';
+    if (orientOverride === 'portrait' || orientOverride === 'landscape') {
+      currentBoqOrientation = orientOverride;
+    }
     revokeGeneratedPdfUrl();
     currentResult = null;
     currentUrl = null;
@@ -2413,6 +2895,7 @@ export function openPenetapanPdfModal({
     try {
       const result = generatePenetapanPdf({
         version: currentVersion,
+        boqOrientation: currentBoqOrientation,
         record,
         mitra,
         khsData,
@@ -2422,6 +2905,9 @@ export function openPenetapanPdfModal({
       currentUrl = URL.createObjectURL(result.blob);
       activeGeneratedPdfUrl = currentUrl;
       onVersionUsed?.(currentVersion);
+      if (currentVersion === 'manual') {
+        onBoqOrientationUsed?.(currentBoqOrientation);
+      }
     } catch (err) {
       errorMsg = err instanceof Error ? err.message : 'Gagal membuat dokumen PDF Penetapan.';
     }
@@ -2438,6 +2924,33 @@ export function openPenetapanPdfModal({
     const subtitleTxt = currentResult
       ? `${currentResult.filename} | ${currentResult.pageCount} halaman A4`
       : 'Terjadi kesalahan saat menyusun file PDF';
+
+    const orientToggleHtml =
+      currentVersion === 'manual'
+        ? `
+          <div class="pen-pdf-orient-group" role="group" aria-label="Orientasi BOQ versi manual">
+            <span class="pen-pdf-orient-label">BOQ:</span>
+            <div class="pen-pdf-version-tabs">
+              <button
+                type="button"
+                id="pdf-orient-portrait"
+                class="pen-pdf-ver-btn ${currentBoqOrientation === 'portrait' ? 'is-active' : ''}"
+                aria-pressed="${currentBoqOrientation === 'portrait'}"
+              >
+                Portrait
+              </button>
+              <button
+                type="button"
+                id="pdf-orient-landscape"
+                class="pen-pdf-ver-btn ${currentBoqOrientation === 'landscape' ? 'is-active' : ''}"
+                aria-pressed="${currentBoqOrientation === 'landscape'}"
+              >
+                Landscape
+              </button>
+            </div>
+          </div>
+        `
+        : '';
 
     dialog.innerHTML = `
       <div class="modal-header">
@@ -2464,26 +2977,33 @@ export function openPenetapanPdfModal({
 
       <div class="pen-pdf-toolbar">
         <div class="pen-pdf-toolbar-top">
-          <div class="pen-pdf-version-tabs" role="group" aria-label="Pilih format versi PDF">
-            <button
-              type="button"
-              id="pdf-ver-myta"
-              class="pen-pdf-ver-btn ${currentVersion === 'myta' ? 'is-active' : ''}"
-              aria-pressed="${currentVersion === 'myta'}"
-            >
-              Versi MYTA
-            </button>
-            <button
-              type="button"
-              id="pdf-ver-manual"
-              class="pen-pdf-ver-btn ${currentVersion === 'manual' ? 'is-active' : ''}"
-              aria-pressed="${currentVersion === 'manual'}"
-            >
-              Versi Manual
-            </button>
+          <div class="pen-pdf-controls-row">
+            <div class="pen-pdf-version-tabs" role="group" aria-label="Pilih format versi PDF">
+              <button
+                type="button"
+                id="pdf-ver-myta"
+                class="pen-pdf-ver-btn ${currentVersion === 'myta' ? 'is-active' : ''}"
+                aria-pressed="${currentVersion === 'myta'}"
+              >
+                Versi MYTA
+              </button>
+              <button
+                type="button"
+                id="pdf-ver-manual"
+                class="pen-pdf-ver-btn ${currentVersion === 'manual' ? 'is-active' : ''}"
+                aria-pressed="${currentVersion === 'manual'}"
+              >
+                Versi Manual
+              </button>
+            </div>
+            ${orientToggleHtml}
           </div>
           <span class="pen-pdf-page-chip">
-            ${currentVersion === 'myta' ? 'Format Sistem Telkom Akses (A4)' : 'Format Draft Excel (A4)'}
+            ${
+              currentVersion === 'myta'
+                ? 'Format Sistem Telkom Akses (A4)'
+                : `Format Draft Excel (BOQ A4 ${currentBoqOrientation === 'landscape' ? 'Landscape' : 'Portrait'})`
+            }
           </span>
         </div>
 
@@ -2524,6 +3044,12 @@ export function openPenetapanPdfModal({
     dialog.querySelector('#pdf-ver-manual')?.addEventListener('click', () => {
       if (currentVersion !== 'manual') renderVersion('manual');
     });
+    dialog.querySelector('#pdf-orient-portrait')?.addEventListener('click', () => {
+      if (currentBoqOrientation !== 'portrait') renderVersion('manual', 'portrait');
+    });
+    dialog.querySelector('#pdf-orient-landscape')?.addEventListener('click', () => {
+      if (currentBoqOrientation !== 'landscape') renderVersion('manual', 'landscape');
+    });
     dialog.querySelector('#pen-pdf-download-btn')?.addEventListener('click', () => {
       if (!currentResult) return;
       downloadPenetapanPdf(currentResult);
@@ -2531,7 +3057,7 @@ export function openPenetapanPdfModal({
     });
   };
 
-  renderVersion(currentVersion);
+  renderVersion(currentVersion, currentBoqOrientation);
   if (!dialog.open) {
     dialog.showModal();
   }
@@ -2543,7 +3069,9 @@ export function openPenetapanDownloadModal({
   khsData,
   nakerData,
   lastVersion = 'myta',
+  initialBoqOrientation = 'portrait',
   onDownloaded,
+  onBoqOrientationUsed,
   onOpenPreview,
   onToast
 } = {}) {
@@ -2557,6 +3085,7 @@ export function openPenetapanDownloadModal({
   const mytaName = buildPenetapanPdfFilename(record, 'myta');
   const manualName = buildPenetapanPdfFilename(record, 'manual');
   const recent = lastVersion === 'manual' ? 'manual' : 'myta';
+  let manualOrient = initialBoqOrientation === 'landscape' ? 'landscape' : 'portrait';
 
   renderAndOpen({
     title: `Download PDF Penetapan ${record.id}`,
@@ -2604,7 +3133,28 @@ export function openPenetapanDownloadModal({
               <span class="pen-dl-card-title">Versi Manual</span>
               ${recent === 'manual' ? '<span class="badge badge-done">Terakhir dipilih</span>' : '<span class="badge badge-neutral">A4</span>'}
             </div>
-            <p class="pen-dl-card-desc">Format draft Excel: surat berbingkai dengan Tembusan dan lampiran matriks BOQ konsolidasi (header kuning &amp; kategori merah).</p>
+            <p class="pen-dl-card-desc">Format draft Excel: surat berbingkai dengan Tembusan dan lampiran matriks BOQ konsolidasi (header kuning &amp; nomor halaman).</p>
+            <div class="pen-pdf-orient-group" role="group" aria-label="Orientasi BOQ manual">
+              <span class="pen-pdf-orient-label">BOQ:</span>
+              <div class="pen-pdf-version-tabs">
+                <button
+                  type="button"
+                  id="pen-dl-orient-portrait"
+                  class="pen-pdf-ver-btn ${manualOrient === 'portrait' ? 'is-active' : ''}"
+                  aria-pressed="${manualOrient === 'portrait'}"
+                >
+                  Portrait
+                </button>
+                <button
+                  type="button"
+                  id="pen-dl-orient-landscape"
+                  class="pen-pdf-ver-btn ${manualOrient === 'landscape' ? 'is-active' : ''}"
+                  aria-pressed="${manualOrient === 'landscape'}"
+                >
+                  Landscape
+                </button>
+              </div>
+            </div>
             <p class="pen-dl-card-meta">${escapeHtml(manualName)}</p>
           </div>
           <button type="button" class="btn btn-secondary" id="pen-dl-manual-btn">
@@ -2624,9 +3174,34 @@ export function openPenetapanDownloadModal({
       </div>
     `,
     onMount: (dlg) => {
+      const portraitBtn = dlg.querySelector('#pen-dl-orient-portrait');
+      const landscapeBtn = dlg.querySelector('#pen-dl-orient-landscape');
+      const syncOrientBtns = () => {
+        portraitBtn?.classList.toggle('is-active', manualOrient === 'portrait');
+        portraitBtn?.setAttribute('aria-pressed', String(manualOrient === 'portrait'));
+        landscapeBtn?.classList.toggle('is-active', manualOrient === 'landscape');
+        landscapeBtn?.setAttribute('aria-pressed', String(manualOrient === 'landscape'));
+        onBoqOrientationUsed?.(manualOrient);
+      };
+      portraitBtn?.addEventListener('click', () => {
+        manualOrient = 'portrait';
+        syncOrientBtns();
+      });
+      landscapeBtn?.addEventListener('click', () => {
+        manualOrient = 'landscape';
+        syncOrientBtns();
+      });
+
       const triggerDownload = (version) => {
         try {
-          const result = generatePenetapanPdf({ version, record, mitra, khsData, nakerData });
+          const result = generatePenetapanPdf({
+            version,
+            boqOrientation: manualOrient,
+            record,
+            mitra,
+            khsData,
+            nakerData
+          });
           downloadPenetapanPdf(result);
           if (dlg.open) dlg.close();
           onDownloaded?.(version, result.filename);
@@ -2640,7 +3215,7 @@ export function openPenetapanDownloadModal({
       dlg.querySelector('#pen-dl-manual-btn')?.addEventListener('click', () => triggerDownload('manual'));
       dlg.querySelector('#pen-dl-open-preview-btn')?.addEventListener('click', () => {
         if (dlg.open) dlg.close();
-        onOpenPreview?.(recent);
+        onOpenPreview?.(recent, manualOrient);
       });
     }
   });
@@ -2859,18 +3434,24 @@ export function openPesananPdfModal({
   khsData,
   nakerData,
   initialVersion = 'myta',
+  initialBoqOrientation = 'portrait',
   onVersionUsed,
+  onBoqOrientationUsed,
   onToast
 } = {}) {
   if (!penetapan) return;
   const dialog = getPdfModal();
   activePdfModalOnClose = null;
   let currentVersion = initialVersion === 'manual' ? 'manual' : 'myta';
+  let currentBoqOrientation = initialBoqOrientation === 'landscape' ? 'landscape' : 'portrait';
   let currentResult = null;
   let currentUrl = null;
 
-  const renderVersion = (version) => {
+  const renderVersion = (version, orientOverride) => {
     currentVersion = version === 'manual' ? 'manual' : 'myta';
+    if (orientOverride === 'portrait' || orientOverride === 'landscape') {
+      currentBoqOrientation = orientOverride;
+    }
     revokeGeneratedPdfUrl();
     currentResult = null;
     currentUrl = null;
@@ -2879,6 +3460,7 @@ export function openPesananPdfModal({
     try {
       const result = generatePesananPdf({
         version: currentVersion,
+        boqOrientation: currentBoqOrientation,
         pesanan,
         kesanggupan,
         penetapan,
@@ -2890,6 +3472,9 @@ export function openPesananPdfModal({
       currentUrl = URL.createObjectURL(result.blob);
       activeGeneratedPdfUrl = currentUrl;
       onVersionUsed?.(currentVersion);
+      if (currentVersion === 'manual') {
+        onBoqOrientationUsed?.(currentBoqOrientation);
+      }
     } catch (err) {
       errorMsg = err instanceof Error ? err.message : 'Gagal membuat dokumen PDF Surat Pesanan.';
     }
@@ -2905,6 +3490,33 @@ export function openPesananPdfModal({
     const subtitleTxt = currentResult
       ? `${currentResult.filename} | ${currentResult.pageCount} halaman A4`
       : 'Terjadi kesalahan saat menyusun file PDF';
+
+    const orientToggleHtml =
+      currentVersion === 'manual'
+        ? `
+          <div class="pen-pdf-orient-group" role="group" aria-label="Orientasi BOQ versi manual">
+            <span class="pen-pdf-orient-label">BOQ:</span>
+            <div class="pen-pdf-version-tabs">
+              <button
+                type="button"
+                id="psn-orient-portrait"
+                class="pen-pdf-ver-btn ${currentBoqOrientation === 'portrait' ? 'is-active' : ''}"
+                aria-pressed="${currentBoqOrientation === 'portrait'}"
+              >
+                Portrait
+              </button>
+              <button
+                type="button"
+                id="psn-orient-landscape"
+                class="pen-pdf-ver-btn ${currentBoqOrientation === 'landscape' ? 'is-active' : ''}"
+                aria-pressed="${currentBoqOrientation === 'landscape'}"
+              >
+                Landscape
+              </button>
+            </div>
+          </div>
+        `
+        : '';
 
     dialog.innerHTML = `
       <div class="modal-header">
@@ -2931,26 +3543,33 @@ export function openPesananPdfModal({
 
       <div class="pen-pdf-toolbar">
         <div class="pen-pdf-toolbar-top">
-          <div class="pen-pdf-version-tabs" role="group" aria-label="Pilih format versi PDF Surat Pesanan">
-            <button
-              type="button"
-              id="pdf-ver-myta"
-              class="pen-pdf-ver-btn ${currentVersion === 'myta' ? 'is-active' : ''}"
-              aria-pressed="${currentVersion === 'myta'}"
-            >
-              Versi MYTA
-            </button>
-            <button
-              type="button"
-              id="pdf-ver-manual"
-              class="pen-pdf-ver-btn ${currentVersion === 'manual' ? 'is-active' : ''}"
-              aria-pressed="${currentVersion === 'manual'}"
-            >
-              Versi Manual
-            </button>
+          <div class="pen-pdf-controls-row">
+            <div class="pen-pdf-version-tabs" role="group" aria-label="Pilih format versi PDF Surat Pesanan">
+              <button
+                type="button"
+                id="pdf-ver-myta"
+                class="pen-pdf-ver-btn ${currentVersion === 'myta' ? 'is-active' : ''}"
+                aria-pressed="${currentVersion === 'myta'}"
+              >
+                Versi MYTA
+              </button>
+              <button
+                type="button"
+                id="pdf-ver-manual"
+                class="pen-pdf-ver-btn ${currentVersion === 'manual' ? 'is-active' : ''}"
+                aria-pressed="${currentVersion === 'manual'}"
+              >
+                Versi Manual
+              </button>
+            </div>
+            ${orientToggleHtml}
           </div>
           <span class="pen-pdf-page-chip">
-            ${currentVersion === 'myta' ? 'Format Surat Pesanan MYTA (A4 Portrait + BOQ Landscape)' : 'Format Surat Pesanan Manual (A4 Portrait Matriks BOQ)'}
+            ${
+              currentVersion === 'myta'
+                ? 'Format Surat Pesanan MYTA (A4 Portrait + BOQ Landscape)'
+                : `Format Surat Pesanan Manual (BOQ A4 ${currentBoqOrientation === 'landscape' ? 'Landscape' : 'Portrait'})`
+            }
           </span>
         </div>
 
@@ -2991,6 +3610,12 @@ export function openPesananPdfModal({
     dialog.querySelector('#pdf-ver-manual')?.addEventListener('click', () => {
       if (currentVersion !== 'manual') renderVersion('manual');
     });
+    dialog.querySelector('#psn-orient-portrait')?.addEventListener('click', () => {
+      if (currentBoqOrientation !== 'portrait') renderVersion('manual', 'portrait');
+    });
+    dialog.querySelector('#psn-orient-landscape')?.addEventListener('click', () => {
+      if (currentBoqOrientation !== 'landscape') renderVersion('manual', 'landscape');
+    });
     dialog.querySelector('#psn-pdf-download-btn')?.addEventListener('click', () => {
       if (!currentResult) return;
       downloadPesananPdf(currentResult);
@@ -2998,7 +3623,7 @@ export function openPesananPdfModal({
     });
   };
 
-  renderVersion(currentVersion);
+  renderVersion(currentVersion, currentBoqOrientation);
   if (!dialog.open) {
     dialog.showModal();
   }
@@ -3616,5 +4241,699 @@ export function openAddNakerModal({
 
   renderForm();
 }
+
+function formatIsoSlashShort(iso) {
+  const m = String(iso || '').trim().match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  return m ? `${m[3]}/${m[2]}/${m[1]}` : '-';
+}
+
+export function openUploadedImagePreviewModal({
+  title = 'Preview Gambar',
+  subtitle = '',
+  url,
+  fileName = 'bukti.png',
+  onClose = null
+} = {}) {
+  if (!url) return;
+  revokeGeneratedPdfUrl();
+  const dialog = getPdfModal();
+  activePdfModalOnClose = typeof onClose === 'function' ? onClose : null;
+
+  dialog.innerHTML = `
+    <div class="modal-header">
+      <div style="min-width:0;">
+        <h1 id="pdf-preview-heading" class="modal-title">${escapeHtml(title)}</h1>
+        <p class="modal-subtitle">${escapeHtml(subtitle || fileName)}</p>
+      </div>
+      <div class="pdf-header-actions">
+        <a class="btn-compact btn-compact-accent" href="${url}" download="${escapeHtml(fileName)}">
+          ${iconSpan('download')}Download
+        </a>
+        <a class="btn-compact" href="${url}" target="_blank" rel="noopener">
+          ${iconSpan('externalLink')}Tab Baru
+        </a>
+        <form method="dialog">
+          <button type="submit" value="close" class="icon-btn" aria-label="Tutup preview gambar" autofocus>
+            ${iconSpan('close')}
+          </button>
+        </form>
+      </div>
+    </div>
+    <div class="ut-img-preview-wrap">
+      <img
+        src="${url}"
+        alt="Bukti ${escapeHtml(fileName)}"
+        class="ut-img-preview-el"
+      />
+    </div>
+  `;
+
+  if (!dialog.open) {
+    dialog.showModal();
+  }
+}
+
+export function openUtAbdGenerateModal({
+  utAbd,
+  pesanan,
+  kesanggupan,
+  penetapan,
+  mitra,
+  nakerData,
+  initialDocKey = 'baut-0',
+  onToast
+} = {}) {
+  if (!penetapan) return;
+  const dialog = getPdfModal();
+  activePdfModalOnClose = null;
+
+  const deliveryDateIso = utAbd?.deliveryDateIso || resolveDeliveryDateIso(pesanan, penetapan);
+  const grouping = computeUtAbdGrouping(
+    utAbd?.lopItems || [],
+    deliveryDateIso,
+    utAbd?.bautNumbersByDate || {}
+  );
+  const utId = utAbd?.id ? normalizeUtAbdId(utAbd.id) : formatOspFoId('ujiTerima', penetapan.id);
+  const jenisLabel = String(utAbd?.jenisTagihan || 'PENUH').toUpperCase();
+
+  const effectiveUtAbd = {
+    ...(utAbd || {}),
+    id: utId,
+    penetapanId: penetapan.id,
+    jenisTagihan: jenisLabel,
+    deliveryDateIso,
+    baAbdDateIso: utAbd?.baAbdDateIso || grouping.baAbdDateIso,
+    nomorBaAbd: utAbd?.nomorBaAbd || '-'
+  };
+
+  const docEntries = [
+    ...grouping.groups.map((grp, idx) => ({
+      key: `baut-${idx}`,
+      kind: 'baut',
+      group: grp,
+      title: `BAUT Kelompok #${grp.groupIndex}`,
+      nomor: grp.nomorBaut || '-',
+      dateIso: grp.utDateIso,
+      dateLabel: formatIsoSlashShort(grp.utDateIso),
+      metaLabel: `${grp.lops.length} LOP`
+    })),
+    {
+      key: 'ba-abd',
+      kind: 'ba-abd',
+      group: null,
+      title: 'BA ABD (As-Built Drawing)',
+      nomor: effectiveUtAbd.nomorBaAbd || '-',
+      dateIso: effectiveUtAbd.baAbdDateIso,
+      dateLabel: formatIsoSlashShort(effectiveUtAbd.baAbdDateIso),
+      metaLabel: `${grouping.allLops.length} Lokasi`
+    }
+  ];
+
+  let activeKey = docEntries.some((d) => d.key === initialDocKey)
+    ? initialDocKey
+    : docEntries[0]?.key || 'ba-abd';
+  let currentResult = null;
+  let currentUrl = null;
+
+  const generateEntry = (entry) => {
+    if (entry.kind === 'baut') {
+      return generateBautPdf({
+        group: entry.group,
+        utAbd: effectiveUtAbd,
+        pesanan,
+        kesanggupan,
+        penetapan,
+        mitra,
+        nakerData
+      });
+    }
+    return generateBaAbdPdf({
+      utAbd: effectiveUtAbd,
+      pesanan,
+      kesanggupan,
+      penetapan,
+      mitra,
+      nakerData
+    });
+  };
+
+  const downloadEntry = (entry) => {
+    try {
+      const res =
+        entry.kind === 'baut'
+          ? downloadBautPdf({
+              group: entry.group,
+              utAbd: effectiveUtAbd,
+              pesanan,
+              kesanggupan,
+              penetapan,
+              mitra,
+              nakerData
+            })
+          : downloadBaAbdPdf({
+              utAbd: effectiveUtAbd,
+              pesanan,
+              kesanggupan,
+              penetapan,
+              mitra,
+              nakerData
+            });
+      onToast?.(`Mengunduh ${res.filename}`);
+    } catch (err) {
+      onToast?.(err instanceof Error ? err.message : 'Gagal mengunduh dokumen PDF.');
+    }
+  };
+
+  const renderDoc = (docKey) => {
+    const entry = docEntries.find((d) => d.key === docKey) || docEntries[0];
+    if (!entry) return;
+    activeKey = entry.key;
+
+    revokeGeneratedPdfUrl();
+    currentResult = null;
+    currentUrl = null;
+
+    let errorMsg = '';
+    try {
+      currentResult = generateEntry(entry);
+      currentUrl = URL.createObjectURL(currentResult.blob);
+      activeGeneratedPdfUrl = currentUrl;
+    } catch (err) {
+      errorMsg = err instanceof Error ? err.message : 'Gagal menyusun dokumen PDF.';
+    }
+
+    const subtitleTxt = currentResult
+      ? `${currentResult.filename} | ${currentResult.pageCount} halaman A4`
+      : 'Terjadi kesalahan saat menyusun dokumen PDF';
+
+    const selectorCardsHtml = docEntries
+      .map((item) => {
+        const isActive = item.key === activeKey;
+        return `
+          <div class="ut-gen-doc-card ${isActive ? 'is-active' : ''}">
+            <button
+              type="button"
+              class="ut-gen-doc-select"
+              data-ut-gen-key="${escapeHtml(item.key)}"
+              aria-pressed="${String(isActive)}"
+            >
+              <span class="ut-gen-doc-title">${escapeHtml(item.title)}</span>
+              <span class="ut-gen-doc-sub tabular-nums">${escapeHtml(item.dateLabel)} | ${escapeHtml(item.metaLabel)}</span>
+              <span class="ut-gen-doc-nomor tabular-nums">${escapeHtml(item.nomor)}</span>
+            </button>
+            <button
+              type="button"
+              class="icon-btn ut-gen-doc-dl"
+              data-ut-gen-dl="${escapeHtml(item.key)}"
+              aria-label="Download ${escapeHtml(item.title)}"
+              title="Download ${escapeHtml(item.title)}"
+            >
+              ${iconSpan('download')}
+            </button>
+          </div>
+        `;
+      })
+      .join('');
+
+    dialog.innerHTML = `
+      <div class="modal-header">
+        <div style="min-width:0;">
+          <h1 id="pdf-preview-heading" class="modal-title">Generate BAUT &amp; BA ABD (${escapeHtml(utId)} - ${escapeHtml(jenisLabel)})</h1>
+          <p class="modal-subtitle">${escapeHtml(subtitleTxt)}</p>
+        </div>
+        <div class="pdf-header-actions">
+          <button type="button" class="btn-compact btn-compact-accent" id="ut-pdf-download-btn" ${currentResult ? '' : 'disabled'}>
+            ${iconSpan('download')}Download PDF
+          </button>
+          ${
+            currentUrl
+              ? `<a class="btn-compact" href="${currentUrl}" target="_blank" rel="noopener">${iconSpan('externalLink')}Tab Baru</a>`
+              : ''
+          }
+          <form method="dialog">
+            <button type="submit" value="close" class="icon-btn" aria-label="Tutup preview PDF" autofocus>
+              ${iconSpan('close')}
+            </button>
+          </form>
+        </div>
+      </div>
+
+      <div class="ut-gen-doc-strip" role="group" aria-label="Daftar dokumen BAUT dan BA ABD">
+        ${selectorCardsHtml}
+      </div>
+
+      <div class="pdf-viewer-body">
+        ${
+          errorMsg
+            ? `<div class="psn-parse-error" role="alert" style="margin:16px;">${iconSpan('alertTriangle')}<span>${escapeHtml(errorMsg)}</span></div>`
+            : `
+              <iframe
+                class="pdf-viewer-frame"
+                src="${currentUrl}"
+                title="Preview ${escapeHtml(entry.title)}"
+                width="100%"
+                height="600"
+              ></iframe>
+              <p class="pdf-viewer-fallback">
+                Jika pratinjau PDF tidak tampil di dalam jendela ini, gunakan tombol <strong>Tab Baru</strong> atau <strong>Download PDF</strong> di bagian atas.
+              </p>
+            `
+        }
+      </div>
+    `;
+
+    dialog.querySelector('#ut-pdf-download-btn')?.addEventListener('click', () => {
+      downloadEntry(entry);
+    });
+
+    dialog.querySelectorAll('[data-ut-gen-key]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const nextKey = btn.dataset.utGenKey;
+        if (nextKey && nextKey !== activeKey) {
+          renderDoc(nextKey);
+        }
+      });
+    });
+
+    dialog.querySelectorAll('[data-ut-gen-dl]').forEach((btn) => {
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const target = docEntries.find((d) => d.key === btn.dataset.utGenDl);
+        if (target) downloadEntry(target);
+      });
+    });
+  };
+
+  renderDoc(activeKey);
+  if (!dialog.open) {
+    dialog.showModal();
+  }
+}
+
+export function openBoqOcrReviewModal({ lop, result, khsSheet = null, onApply } = {}) {
+  if (!result) return;
+  const rows = (result.items || []).map((item) => ({
+    ...item,
+    include: Boolean(item.matchedKhs || item.suggestedDesignator || item.status !== 'error'),
+    editDesignator: item.designator || item.suggestedDesignator || item.rawDesignator || '',
+    editAktual: Number.isFinite(Number(item.aktual)) ? Number(item.aktual) : 0
+  }));
+
+  let filterStatus = 'all';
+  const khsOptionsHtml = (khsSheet?.items || [])
+    .map((k) => `<option value="${escapeHtml(k.designator)}"></option>`)
+    .join('');
+
+  const renderModal = () => {
+    const visibleRows = rows
+      .map((r, idx) => ({ r, idx }))
+      .filter(({ r }) => filterStatus === 'all' || r.status === filterStatus);
+    const meta = result.metadata || {};
+
+    const bodyHtml = `
+      <div class="akt-hitl-meta">
+        <span>Sumber: <strong>${escapeHtml(result.sourceType || 'pdf')}</strong></span>
+        <span>WBS: <strong class="tabular-nums">${escapeHtml(meta.wbs || 'TIDAK ADA')}</strong></span>
+        <span>PID: <strong class="tabular-nums">${escapeHtml(meta.pid || 'TIDAK ADA')}</strong></span>
+        <span>LOP: <strong>${escapeHtml(meta.lopName || 'TIDAK ADA')}</strong></span>
+      </div>
+
+      ${
+        Array.isArray(result.warnings) && result.warnings.length
+          ? `<div class="psn-parse-error" role="status">${iconSpan('alertTriangle')}<span>${escapeHtml(result.warnings.join(' '))}</span></div>`
+          : ''
+      }
+
+      <div class="akt-hitl-filters" role="group" aria-label="Filter status verifikasi OCR">
+        <button type="button" class="btn-compact ${filterStatus === 'all' ? 'is-active' : ''}" data-hitl-filter="all">Semua (${rows.length})</button>
+        <button type="button" class="btn-compact ${filterStatus === 'valid' ? 'is-active' : ''}" data-hitl-filter="valid">Valid (${rows.filter((r) => r.status === 'valid').length})</button>
+        <button type="button" class="btn-compact ${filterStatus === 'warning' ? 'is-active' : ''}" data-hitl-filter="warning">Peringatan (${rows.filter((r) => r.status === 'warning').length})</button>
+        <button type="button" class="btn-compact ${filterStatus === 'error' ? 'is-active' : ''}" data-hitl-filter="error">Error (${rows.filter((r) => r.status === 'error').length})</button>
+      </div>
+
+      <datalist id="akt-hitl-khs-list">${khsOptionsHtml}</datalist>
+
+      <div class="akt-hitl-list">
+        ${
+          visibleRows.length
+            ? visibleRows
+                .map(({ r, idx }) => {
+                  const statusBadge =
+                    r.status === 'valid'
+                      ? `<span class="badge badge-done">Valid</span>`
+                      : r.status === 'warning'
+                        ? `<span class="badge badge-warn">Peringatan (${r.confidence}%)</span>`
+                        : `<span class="badge badge-alert">Error (${r.confidence}%)</span>`;
+                  return `
+                    <div class="akt-hitl-row is-${escapeHtml(r.status)}" data-hitl-idx="${idx}">
+                      <div class="akt-hitl-row-top">
+                        <label class="akt-hitl-check">
+                          <input type="checkbox" class="checkbox-native" data-hitl-include="${idx}" ${r.include ? 'checked' : ''} />
+                          <span class="tabular-nums">#${r.rowIndex}</span>
+                        </label>
+                        ${statusBadge}
+                        ${r.isNewDesignator ? `<span class="badge badge-ok">Baru (Tambah)</span>` : ''}
+                        ${r.mathStatus === 'passed' ? `<span class="badge badge-neutral">Rumus OK</span>` : r.mathStatus === 'failed' ? `<span class="badge badge-alert">Rumus Selisih</span>` : ''}
+                      </div>
+
+                      ${
+                        r.cropDataUrl
+                          ? `<div class="akt-hitl-crop-wrap"><img src="${r.cropDataUrl}" alt="Potongan gambar scan baris ${r.rowIndex}" class="akt-hitl-crop-img" /></div>`
+                          : ''
+                      }
+
+                      <div class="akt-hitl-fields">
+                        <div class="form-field">
+                          <label class="form-label" for="hitl-des-${idx}">Designator</label>
+                          <input id="hitl-des-${idx}" list="akt-hitl-khs-list" class="form-input" type="text" value="${escapeHtml(r.editDesignator)}" data-hitl-des="${idx}" />
+                          ${
+                            r.suggestedDesignator && r.suggestedDesignator !== r.editDesignator
+                              ? `<button type="button" class="btn-compact akt-hitl-suggest" data-hitl-apply-sug="${idx}">Pakai saran: ${escapeHtml(r.suggestedDesignator)}</button>`
+                              : ''
+                          }
+                        </div>
+                        <div class="form-field akt-hitl-qty-field">
+                          <label class="form-label" for="hitl-qty-${idx}">Qty Aktual</label>
+                          <input id="hitl-qty-${idx}" class="form-input tabular-nums" type="number" min="0" step="0.01" value="${escapeHtml(String(r.editAktual))}" data-hitl-qty="${idx}" />
+                        </div>
+                        <div class="akt-hitl-ref tabular-nums">
+                          <span>DRM: ${r.drm !== null ? r.drm : '-'}</span>
+                          <span>+ ${r.tambah !== null ? r.tambah : '-'}</span>
+                          <span>- ${r.kurang !== null ? r.kurang : '-'}</span>
+                        </div>
+                      </div>
+                      ${
+                        Array.isArray(r.reasons) && r.reasons.length
+                          ? `<p class="akt-hitl-reason">${escapeHtml(r.reasons.join(' '))}</p>`
+                          : ''
+                      }
+                    </div>
+                  `;
+                })
+                .join('')
+            : `<p class="form-hint">Tidak ada baris dengan filter status ini.</p>`
+        }
+      </div>
+    `;
+
+    renderAndOpen({
+      title: `Review Hasil Ekstraksi BOQ (${lop?.displayName || 'LOP'})`,
+      subtitle: 'Periksa item Kuning/Merah sebelum menerapkan kuantitas ke tabel BOQ Aktual.',
+      wide: true,
+      closedBy: 'none',
+      bodyHtml,
+      footerHtml: `
+        <div class="modal-footer-split">
+          <button type="button" class="btn btn-secondary" id="hitl-cancel-btn">Tutup</button>
+          <button type="button" class="btn btn-primary" id="hitl-apply-btn">
+            ${iconSpan('check')}Terapkan ke BOQ (${rows.filter((r) => r.include).length} Item)
+          </button>
+        </div>
+      `,
+      onMount: (dlg) => {
+        const applyBtn = dlg.querySelector('#hitl-apply-btn');
+        const refreshApplyLabel = () => {
+          if (applyBtn) {
+            applyBtn.innerHTML = `${iconSpan('check')}Terapkan ke BOQ (${rows.filter((r) => r.include).length} Item)`;
+          }
+        };
+
+        dlg.querySelector('#hitl-cancel-btn')?.addEventListener('click', () => {
+          if (dlg.open) dlg.close();
+        });
+
+        dlg.querySelectorAll('[data-hitl-filter]').forEach((btn) => {
+          btn.addEventListener('click', () => {
+            filterStatus = btn.dataset.hitlFilter || 'all';
+            renderModal();
+          });
+        });
+
+        dlg.querySelectorAll('[data-hitl-include]').forEach((cb) => {
+          cb.addEventListener('change', () => {
+            const idx = Number(cb.dataset.hitlInclude);
+            if (rows[idx]) rows[idx].include = cb.checked;
+            refreshApplyLabel();
+          });
+        });
+
+        dlg.querySelectorAll('[data-hitl-des]').forEach((inp) => {
+          inp.addEventListener('input', () => {
+            const idx = Number(inp.dataset.hitlDes);
+            if (rows[idx]) rows[idx].editDesignator = inp.value;
+          });
+        });
+
+        dlg.querySelectorAll('[data-hitl-qty]').forEach((inp) => {
+          inp.addEventListener('input', () => {
+            const idx = Number(inp.dataset.hitlQty);
+            const num = Number(inp.value);
+            if (rows[idx]) rows[idx].editAktual = Number.isFinite(num) && num >= 0 ? num : 0;
+          });
+        });
+
+        dlg.querySelectorAll('[data-hitl-apply-sug]').forEach((btn) => {
+          btn.addEventListener('click', () => {
+            const idx = Number(btn.dataset.hitlApplySug);
+            if (rows[idx]?.suggestedDesignator) {
+              rows[idx].editDesignator = rows[idx].suggestedDesignator;
+              rows[idx].matchedKhs = true;
+              rows[idx].include = true;
+              rows[idx].status = 'valid';
+              rows[idx].reasons = [];
+              renderModal();
+            }
+          });
+        });
+
+        applyBtn?.addEventListener('click', () => {
+          const accepted = rows
+            .filter((r) => r.include && String(r.editDesignator || '').trim())
+            .map((r) => ({
+              designator: String(r.editDesignator).trim(),
+              aktual: Math.max(0, Number(r.editAktual) || 0),
+              useMaterial: Boolean(r.useMaterial)
+            }));
+          if (dlg.open) dlg.close();
+          onApply?.(accepted);
+        });
+      }
+    });
+  };
+
+  renderModal();
+}
+
+export function openAktualGenerateModal({
+  aktual,
+  utAbd,
+  utAbdList = [],
+  pesanan,
+  kesanggupan,
+  penetapan,
+  mitra,
+  khsData,
+  nakerData,
+  initialDocKey = 'ba-rekon',
+  initialBoqAktualOrientation = 'portrait',
+  initialBoqTkOrientation = 'landscape',
+  onOrientationChanged,
+  onToast
+} = {}) {
+  if (!penetapan) return;
+  const dialog = getPdfModal();
+  activePdfModalOnClose = null;
+
+  const akId = formatOspFoId('aktual', aktual?.id || utAbd?.id || penetapan.id);
+  const jenisLabel = String(aktual?.jenisTagihan || utAbd?.jenisTagihan || 'PENUH').toUpperCase();
+  const orientState = {
+    'boq-aktual': initialBoqAktualOrientation === 'landscape' ? 'landscape' : 'portrait',
+    'boq-tk': initialBoqTkOrientation === 'portrait' ? 'portrait' : 'landscape'
+  };
+
+  const docEntries = [
+    { key: 'boq-aktual', title: '1. BOQ Aktual', sub: 'Rekap kuantitas aktual', supportsOrient: true },
+    { key: 'boq-tk', title: '2. BOQ Tambah Kurang', sub: 'SP, Aktual, Tambah, Kurang', supportsOrient: true },
+    { key: 'rekon-1', title: '3. Lampiran Rekon 1', sub: 'Landscape + pembulatan', supportsOrient: false },
+    { key: 'rekon-2', title: '4. Lampiran Rekon 2', sub: 'Landscape + TTD 3 pihak', supportsOrient: false },
+    { key: 'ba-rekon', title: '5. BA Rekon', sub: 'Berita Acara Poin 1-8', supportsOrient: false }
+  ];
+
+  let activeKey = docEntries.some((d) => d.key === initialDocKey) ? initialDocKey : 'ba-rekon';
+  let currentResult = null;
+  let currentUrl = null;
+
+  const baseParams = {
+    aktual,
+    utAbd,
+    utAbdList,
+    pesanan,
+    kesanggupan,
+    penetapan,
+    mitra,
+    khsData,
+    nakerData
+  };
+
+  const renderDoc = (docKey) => {
+    const entry = docEntries.find((d) => d.key === docKey) || docEntries[0];
+    activeKey = entry.key;
+    const orient = entry.supportsOrient ? orientState[entry.key] : undefined;
+
+    revokeGeneratedPdfUrl();
+    currentResult = null;
+    currentUrl = null;
+    let errorMsg = '';
+    try {
+      currentResult = generateAktualPdfByType(entry.key, { ...baseParams, orientation: orient });
+      currentUrl = URL.createObjectURL(currentResult.blob);
+      activeGeneratedPdfUrl = currentUrl;
+    } catch (err) {
+      errorMsg = err instanceof Error ? err.message : 'Gagal menyusun dokumen PDF Aktual.';
+    }
+
+    const subtitleTxt = currentResult
+      ? `${currentResult.filename} | ${currentResult.pageCount} halaman A4 ${currentResult.orientation}`
+      : 'Terjadi kesalahan saat menyusun dokumen PDF';
+
+    const selectorHtml = docEntries
+      .map((item) => {
+        const isActive = item.key === activeKey;
+        return `
+          <div class="ut-gen-doc-card ${isActive ? 'is-active' : ''}">
+            <button
+              type="button"
+              class="ut-gen-doc-select"
+              data-akt-gen-key="${escapeHtml(item.key)}"
+              aria-pressed="${String(isActive)}"
+            >
+              <span class="ut-gen-doc-title">${escapeHtml(item.title)}</span>
+              <span class="ut-gen-doc-sub">${escapeHtml(item.sub)}</span>
+            </button>
+            <button
+              type="button"
+              class="icon-btn ut-gen-doc-dl"
+              data-akt-gen-dl="${escapeHtml(item.key)}"
+              aria-label="Download ${escapeHtml(item.title)}"
+              title="Download ${escapeHtml(item.title)}"
+            >
+              ${iconSpan('download')}
+            </button>
+          </div>
+        `;
+      })
+      .join('');
+
+    const orientBarHtml = entry.supportsOrient
+      ? `
+        <div class="akt-modal-orient-bar" role="group" aria-label="Pilih orientasi halaman">
+          <span>Orientasi ${escapeHtml(entry.title)}:</span>
+          <button type="button" class="btn-compact ${orient === 'portrait' ? 'is-active' : ''}" data-akt-modal-orient="portrait">Portrait</button>
+          <button type="button" class="btn-compact ${orient === 'landscape' ? 'is-active' : ''}" data-akt-modal-orient="landscape">Landscape</button>
+        </div>
+      `
+      : '';
+
+    dialog.innerHTML = `
+      <div class="modal-header">
+        <div style="min-width:0;">
+          <h1 id="pdf-preview-heading" class="modal-title">Generate 5 Dokumen Aktual (${escapeHtml(akId)} - ${escapeHtml(jenisLabel)})</h1>
+          <p class="modal-subtitle">${escapeHtml(subtitleTxt)}</p>
+        </div>
+        <div class="pdf-header-actions">
+          <button type="button" class="btn-compact btn-compact-accent" id="akt-pdf-download-btn" ${currentResult ? '' : 'disabled'}>
+            ${iconSpan('download')}Download PDF
+          </button>
+          ${
+            currentUrl
+              ? `<a class="btn-compact" href="${currentUrl}" target="_blank" rel="noopener">${iconSpan('externalLink')}Tab Baru</a>`
+              : ''
+          }
+          <form method="dialog">
+            <button type="submit" value="close" class="icon-btn" aria-label="Tutup preview PDF" autofocus>
+              ${iconSpan('close')}
+            </button>
+          </form>
+        </div>
+      </div>
+
+      <div class="ut-gen-doc-strip" role="group" aria-label="Daftar 5 dokumen Aktual">
+        ${selectorHtml}
+      </div>
+      ${orientBarHtml}
+
+      <div class="pdf-viewer-body">
+        ${
+          errorMsg
+            ? `<div class="psn-parse-error" role="alert" style="margin:16px;">${iconSpan('alertTriangle')}<span>${escapeHtml(errorMsg)}</span></div>`
+            : `
+              <iframe
+                class="pdf-viewer-frame"
+                src="${currentUrl}"
+                title="Preview ${escapeHtml(entry.title)}"
+                width="100%"
+                height="600"
+              ></iframe>
+              <p class="pdf-viewer-fallback">
+                Jika pratinjau PDF tidak tampil di dalam jendela ini, gunakan tombol <strong>Tab Baru</strong> atau <strong>Download PDF</strong> di bagian atas.
+              </p>
+            `
+        }
+      </div>
+    `;
+
+    dialog.querySelector('#akt-pdf-download-btn')?.addEventListener('click', () => {
+      try {
+        const res = downloadAktualPdfByType(entry.key, { ...baseParams, orientation: orient });
+        onToast?.(`Mengunduh ${res.filename}`);
+      } catch (err) {
+        onToast?.(err instanceof Error ? err.message : 'Gagal mengunduh PDF.');
+      }
+    });
+
+    dialog.querySelectorAll('[data-akt-gen-key]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const nextKey = btn.dataset.aktGenKey;
+        if (nextKey && nextKey !== activeKey) renderDoc(nextKey);
+      });
+    });
+
+    dialog.querySelectorAll('[data-akt-gen-dl]').forEach((btn) => {
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const key = btn.dataset.aktGenDl;
+        const item = docEntries.find((d) => d.key === key);
+        if (!item) return;
+        try {
+          const res = downloadAktualPdfByType(key, {
+            ...baseParams,
+            orientation: item.supportsOrient ? orientState[key] : undefined
+          });
+          onToast?.(`Mengunduh ${res.filename}`);
+        } catch (err) {
+          onToast?.(err instanceof Error ? err.message : 'Gagal mengunduh PDF.');
+        }
+      });
+    });
+
+    dialog.querySelectorAll('[data-akt-modal-orient]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const nextOrient = btn.dataset.aktModalOrient;
+        if (nextOrient && orientState[activeKey] !== nextOrient) {
+          orientState[activeKey] = nextOrient;
+          onOrientationChanged?.(activeKey, nextOrient);
+          renderDoc(activeKey);
+        }
+      });
+    });
+  };
+
+  renderDoc(activeKey);
+  if (!dialog.open) {
+    dialog.showModal();
+  }
+}
+
+
 
 

@@ -23,12 +23,23 @@ import {
   calculateBoqRow,
   calculatePenetapanTotals,
   findKhsSheet,
-  getPaketForBranch,
+  resolveRecordPaket,
   JAMINAN_THRESHOLD,
   PPN_RATE
 } from './penetapanStore.js';
 import { formatOspFoId } from './ospFoIds.js';
-import { measureParagraphsHeight, renderTableWithSignature } from './pdfKeepTogether.js';
+import { formatLopDisplayName } from './ospFoValidation.js';
+import {
+  UNIFORM_TABLE_LINE_COLOR,
+  UNIFORM_TABLE_LINE_WIDTH,
+  writeJustifiedNumberedItem,
+  writeJustifiedParagraph
+} from './pdfJustify.js';
+import {
+  measureParagraphsHeight,
+  renderTableWithSignature,
+  stampManualPageNumbers
+} from './pdfKeepTogether.js';
 
 function slugify(str) {
   return String(str || '')
@@ -223,7 +234,7 @@ function writeNumberedItem(doc, prefix, text, x, hangX, y, maxW, lineH, bottomLi
 
 function buildContext({ record, mitra, khsData, nakerData }) {
   const sheet = findKhsSheet(khsData, record.khsId);
-  const paket = getPaketForBranch(record.branch, sheet?.pakets || []);
+  const paket = resolveRecordPaket(record, sheet);
   const khsIndex = buildKhsDesignatorIndex(sheet);
   const calc = calculatePenetapanTotals(record.lokasi || [], khsIndex, paket);
   const total = calc.total;
@@ -432,13 +443,13 @@ function buildMytaPdf(ctx) {
   });
 
   for (let i = 0; i < refItems.length; i += 1) {
-    y = writeNumberedItem(doc, `${i + 1}.`, refItems[i], left + 4, left + 9.5, y, maxW - 4, 3.85, bottomPortrait, newPortraitPage);
+    y = writeJustifiedNumberedItem(doc, `${i + 1}.`, refItems[i], left + 4, left + 9.5, y, maxW - 4, 3.85, bottomPortrait, newPortraitPage);
     y += 0.45;
   }
 
   y += 3.2;
   const introText = `Sehubungan dengan hal tersebut di atas, dengan ini kami tetapkan Perusahaan Saudara sebagai pelaksana pekerjaan ${ctx.record.namaPekerjaan || 'Pengadaan dan/atau Pemasangan Outside Plant Fiber Optic (OSP-FO)'} dengan ketentuan sebagai berikut :`;
-  y = writeWrappedParagraph(doc, introText, left, y, maxW, 3.9, bottomPortrait, newPortraitPage);
+  y = writeJustifiedParagraph(doc, introText, left, y, maxW, 3.9, bottomPortrait, newPortraitPage);
   y += 2.8;
 
   const durasi = Number(ctx.record.jangkaWaktu) || 0;
@@ -454,7 +465,7 @@ function buildMytaPdf(ctx) {
   }
 
   for (let i = 0; i < clauses.length; i += 1) {
-    y = writeNumberedItem(doc, `${i + 1}.`, clauses[i], left + 4, left + 9.5, y, maxW - 4, 3.85, bottomPortrait, newPortraitPage);
+    y = writeJustifiedNumberedItem(doc, `${i + 1}.`, clauses[i], left + 4, left + 9.5, y, maxW - 4, 3.85, bottomPortrait, newPortraitPage);
     y += 0.45;
   }
 
@@ -466,9 +477,9 @@ function buildMytaPdf(ctx) {
   } else {
     y += 3.0;
   }
-  y = writeWrappedParagraph(doc, closingP1, left, y, maxW, 3.9, bottomPortrait, newPortraitPage);
+  y = writeJustifiedParagraph(doc, closingP1, left, y, maxW, 3.9, bottomPortrait, newPortraitPage);
   y += 2.8;
-  y = writeWrappedParagraph(doc, closingP2, left, y, maxW, 3.9, bottomPortrait, newPortraitPage);
+  y = writeJustifiedParagraph(doc, closingP2, left, y, maxW, 3.9, bottomPortrait, newPortraitPage);
 
   y += 6.5;
   doc.setFont('helvetica', 'bold');
@@ -516,10 +527,10 @@ function buildMytaPdf(ctx) {
   const rekapContentRows = lopPayloads.map((p, idx) => [
     String(idx + 1),
     ctx.branch.toUpperCase(),
-    p.lok.namaLop || '-',
+    formatLopDisplayName(p.lok.namaLop, p.lok.siteId),
     p.lok.pid || '-',
     p.lok.wbs || '-',
-    `Pengadaan dan/atau Pemasangan Outside Plant Fiber Optik (OSP-FO) Lokasi ${p.lok.namaLop || p.lok.wbs}`,
+    `Pengadaan dan/atau Pemasangan Outside Plant Fiber Optik (OSP-FO) Lokasi ${formatLopDisplayName(p.lok.namaLop, p.lok.siteId)}`,
     ctx.tanggalAkhirId,
     formatDotNumber(p.sumMat),
     formatDotNumber(p.sumJasa),
@@ -587,11 +598,13 @@ function buildMytaPdf(ctx) {
     tableOptions: {
       margin: { top: 24, bottom: 18, left: 15, right: 15 },
       theme: 'grid',
+      tableLineColor: UNIFORM_TABLE_LINE_COLOR,
+      tableLineWidth: UNIFORM_TABLE_LINE_WIDTH,
       styles: {
         font: 'helvetica',
         fontSize: 7.6,
-        lineColor: [20, 20, 20],
-        lineWidth: 0.25,
+        lineColor: UNIFORM_TABLE_LINE_COLOR,
+        lineWidth: UNIFORM_TABLE_LINE_WIDTH,
         textColor: [20, 20, 20],
         cellPadding: 1.6,
         valign: 'top',
@@ -602,7 +615,9 @@ function buildMytaPdf(ctx) {
         textColor: [15, 15, 15],
         fontStyle: 'bold',
         halign: 'center',
-        valign: 'middle'
+        valign: 'middle',
+        lineColor: UNIFORM_TABLE_LINE_COLOR,
+        lineWidth: UNIFORM_TABLE_LINE_WIDTH
       },
       columnStyles: {
         0: { cellWidth: 8, halign: 'center' },
@@ -652,7 +667,7 @@ function buildMytaPdf(ctx) {
       metaPairs.push(['Nomor', `${ctx.record.nomorSurat || '-'}, Tanggal ${ctx.tanggalSuratId}`]);
       metaPairs.push(['Pekerjaan', ctx.record.namaPekerjaan || '-']);
     }
-    metaPairs.push(['Lokasi', payload.lok.namaLop || payload.lok.wbs]);
+    metaPairs.push(['Lokasi', formatLopDisplayName(payload.lok.namaLop || payload.lok.wbs, payload.lok.siteId)]);
     metaPairs.push(['Project ID SAP', payload.lok.wbs || '-']);
     metaPairs.push([ctx.territory.subLabel, ctx.branch.toUpperCase()]);
     metaPairs.push([ctx.territory.topLabel, ctx.territory.topValueUpper]);
@@ -725,11 +740,13 @@ function buildMytaPdf(ctx) {
     const lopTableOpts = {
       margin: { top: 24, bottom: 18, left: 15, right: 15 },
       theme: 'grid',
+      tableLineColor: UNIFORM_TABLE_LINE_COLOR,
+      tableLineWidth: UNIFORM_TABLE_LINE_WIDTH,
       styles: {
         font: 'helvetica',
         fontSize: 7.4,
-        lineColor: [20, 20, 20],
-        lineWidth: 0.25,
+        lineColor: UNIFORM_TABLE_LINE_COLOR,
+        lineWidth: UNIFORM_TABLE_LINE_WIDTH,
         textColor: [20, 20, 20],
         cellPadding: 1.5,
         valign: 'top',
@@ -740,7 +757,9 @@ function buildMytaPdf(ctx) {
         textColor: [15, 15, 15],
         fontStyle: 'bold',
         halign: 'center',
-        valign: 'middle'
+        valign: 'middle',
+        lineColor: UNIFORM_TABLE_LINE_COLOR,
+        lineWidth: UNIFORM_TABLE_LINE_WIDTH
       },
       columnStyles: {
         0: { cellWidth: 8, halign: 'center' },
@@ -806,7 +825,7 @@ function buildMytaPdf(ctx) {
   return doc;
 }
 
-function buildManualPdf(ctx) {
+function buildManualPdf(ctx, options = {}) {
   const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
   const left = 21;
   const right = 189;
@@ -1024,11 +1043,17 @@ function buildManualPdf(ctx) {
     groupedCats.get(item.kategori).push(item);
   }
 
-  const usePortraitMatrix = lopSummaries.length <= 3;
+  const requestedOrient = String(options.boqOrientation || 'auto').toLowerCase();
+  const usePortraitMatrix =
+    requestedOrient === 'portrait'
+      ? true
+      : requestedOrient === 'landscape'
+        ? false
+        : lopSummaries.length <= 3;
   const matrixOrientation = usePortraitMatrix ? 'portrait' : 'landscape';
   const matrixMarginX = usePortraitMatrix ? 10 : 12;
   const matrixPageW = usePortraitMatrix ? 210 : 297;
-  const matrixBottomLimit = usePortraitMatrix ? 284 : 196;
+  const matrixBottomLimit = usePortraitMatrix ? 283 : 196;
   const maxLopsPerSheet = usePortraitMatrix ? 3 : 5;
   const chunks = [];
   if (lopSummaries.length === 0) {
@@ -1065,43 +1090,79 @@ function buildManualPdf(ctx) {
     ly += 4.2;
 
     const yellow = [255, 255, 0];
-    const red = [192, 0, 0];
+    const hLine = {
+      lineColor: UNIFORM_TABLE_LINE_COLOR,
+      lineWidth: UNIFORM_TABLE_LINE_WIDTH
+    };
+    const hCell = {
+      fillColor: yellow,
+      textColor: [15, 15, 15],
+      fontStyle: 'bold',
+      halign: 'center',
+      valign: 'middle',
+      ...hLine
+    };
     const headRows = [
+      // Floating LOP index row sitting transparently above the bordered header table.
       [
-        { content: 'NO', rowSpan: 5, styles: { fillColor: yellow, halign: 'center', valign: 'middle' } },
-        { content: 'DESIGNATOR', rowSpan: 5, styles: { fillColor: yellow, halign: 'center', valign: 'middle' } },
-        { content: 'URAIAN PEKERJAAN', rowSpan: 5, styles: { fillColor: yellow, halign: 'center', valign: 'middle' } },
-        { content: 'SATUAN', rowSpan: 5, styles: { fillColor: yellow, halign: 'center', valign: 'middle' } },
-        { content: 'Harga Satuan', colSpan: 2, styles: { fillColor: yellow, halign: 'center', valign: 'middle' } },
+        {
+          content: '',
+          colSpan: 6,
+          styles: { fillColor: false, lineWidth: 0, cellPadding: { top: 0, bottom: 0.6, left: 0, right: 0 } }
+        },
         ...chunk.map((c) => ({
           content: String(c.globalIdx + 1),
-          styles: { fillColor: yellow, halign: 'center', valign: 'middle' }
+          styles: {
+            fillColor: false,
+            textColor: [15, 15, 15],
+            fontStyle: 'bold',
+            fontSize: usePortraitMatrix ? 6.2 : 6.6,
+            halign: 'center',
+            valign: 'bottom',
+            lineWidth: 0,
+            cellPadding: { top: 0, bottom: 0.6, left: 0.5, right: 0.5 }
+          }
         })),
-        ...(isLastChunk
-          ? [{ content: 'JUMLAH', rowSpan: 5, styles: { fillColor: yellow, halign: 'center', valign: 'middle' } }]
-          : [])
+        ...(isLastChunk ? [{ content: '', styles: { fillColor: false, lineWidth: 0, cellPadding: 0 } }] : [])
       ],
+      // Bordered row 1: left headers spanning 5 rows + Nama LOP.
       [
-        { content: ctx.paket.replace('-', ' '), colSpan: 2, rowSpan: 3, styles: { fillColor: yellow, halign: 'center', valign: 'middle' } },
+        { content: 'NO', rowSpan: 5, styles: { ...hCell } },
+        { content: 'DESIGNATOR', rowSpan: 5, styles: { ...hCell } },
+        { content: 'URAIAN PEKERJAAN', rowSpan: 5, styles: { ...hCell } },
+        { content: 'SATUAN', rowSpan: 5, styles: { ...hCell } },
+        { content: 'Harga Satuan', colSpan: 2, styles: { ...hCell } },
         ...chunk.map((c) => ({
-          content: String(c.lok.namaLop || '-'),
-          styles: { fillColor: yellow, halign: 'center', valign: 'middle', fontSize: 5.5 }
+          content: formatLopDisplayName(c.lok.namaLop, c.lok.siteId),
+          styles: { ...hCell, fontSize: 5.3 }
+        })),
+        ...(isLastChunk ? [{ content: 'JUMLAH', rowSpan: 5, styles: { ...hCell } }] : [])
+      ],
+      // Bordered row 2: Paket label spanning 3 rows + STO (Branch).
+      [
+        { content: ctx.paket.replace('-', ' '), colSpan: 2, rowSpan: 3, styles: { ...hCell } },
+        ...chunk.map(() => ({
+          content: ctx.branch.toUpperCase(),
+          styles: { ...hCell, fontSize: 5.3 }
         }))
       ],
+      // Bordered row 3: PID.
       chunk.map((c) => ({
         content: String(c.lok.pid || '-'),
-        styles: { fillColor: yellow, halign: 'center', valign: 'middle', fontSize: 5.5 }
+        styles: { ...hCell, fontSize: 5.2 }
       })),
+      // Bordered row 4: WBS.
       chunk.map((c) => ({
         content: String(c.lok.wbs || '-'),
-        styles: { fillColor: yellow, halign: 'center', valign: 'middle', fontSize: 5.5 }
+        styles: { ...hCell, fontSize: 5.2 }
       })),
+      // Bordered row 5: Material | Jasa + SP.
       [
-        { content: 'Material', styles: { fillColor: yellow, halign: 'center', valign: 'middle' } },
-        { content: 'Jasa', styles: { fillColor: yellow, halign: 'center', valign: 'middle' } },
+        { content: 'Material', styles: { ...hCell } },
+        { content: 'Jasa', styles: { ...hCell } },
         ...chunk.map(() => ({
           content: 'SP',
-          styles: { fillColor: yellow, halign: 'center', valign: 'middle' }
+          styles: { ...hCell }
         }))
       ]
     ];
@@ -1111,21 +1172,7 @@ function buildManualPdf(ctx) {
     let catIndex = 0;
     let rowSeq = 1;
 
-    for (const [catName, items] of groupedCats.entries()) {
-      const catLetter = String.fromCharCode(65 + (catIndex % 26));
-      catIndex += 1;
-      contentRows.push([
-        {
-          content: catLetter,
-          styles: { fillColor: red, textColor: [255, 255, 255], fontStyle: 'bold', halign: 'center' }
-        },
-        {
-          content: catName,
-          colSpan: colCount - 1,
-          styles: { fillColor: red, textColor: [255, 255, 255], fontStyle: 'bold' }
-        }
-      ]);
-
+    for (const [, items] of groupedCats.entries()) {
       for (const item of items) {
         const totalQty = item.qtyByLop.reduce((s, q) => s + q, 0);
         const cells = [
@@ -1150,17 +1197,26 @@ function buildManualPdf(ctx) {
 
     const summaryRows = [];
     const sumMatRow = [
-      { content: '', colSpan: 4, styles: { lineWidth: 0 } },
+      '',
+      '',
+      '',
+      '',
       { content: 'Material', colSpan: 2, styles: { fontStyle: 'bold' } },
       ...chunk.map((c) => ({ content: formatDotDecimal(c.matSum), styles: { halign: 'right' } }))
     ];
     const sumJasaRow = [
-      { content: '', colSpan: 4, styles: { lineWidth: 0 } },
+      '',
+      '',
+      '',
+      '',
       { content: 'Jasa', colSpan: 2, styles: { fontStyle: 'bold' } },
       ...chunk.map((c) => ({ content: formatDotDecimal(c.jasaSum), styles: { halign: 'right' } }))
     ];
     const sumTotRow = [
-      { content: '', colSpan: 4, styles: { lineWidth: 0 } },
+      '',
+      '',
+      '',
+      '',
       { content: 'Total', colSpan: 2, styles: { fontStyle: 'bold' } },
       ...chunk.map((c) => ({ content: formatDotDecimal(c.total), styles: { halign: 'right', fontStyle: 'bold' } }))
     ];
@@ -1176,12 +1232,18 @@ function buildManualPdf(ctx) {
     if (isLastChunk) {
       summaryRows.push(
         [
-          { content: '', colSpan: 4, styles: { lineWidth: 0 } },
+          '',
+          '',
+          '',
+          '',
           { content: 'PPn', colSpan: 2 + chunk.length, styles: { fontStyle: 'bold' } },
           { content: formatDotNumber(ctx.ppn), styles: { halign: 'right' } }
         ],
         [
-          { content: '', colSpan: 4, styles: { lineWidth: 0 } },
+          '',
+          '',
+          '',
+          '',
           {
             content: 'Grand Total (Rp.)',
             colSpan: 2 + chunk.length,
@@ -1207,10 +1269,11 @@ function buildManualPdf(ctx) {
     if (chunk.length > 0 && fixedNoUraian + minUraian + lopColW * chunk.length > availW) {
       lopColW = Number(((availW - fixedNoUraian - minUraian) / chunk.length).toFixed(2));
     }
+    const uraianW = Number((availW - fixedNoUraian - lopColW * chunk.length).toFixed(2));
     const columnStyles = {
       0: { cellWidth: baseCols.no },
       1: { cellWidth: baseCols.des },
-      2: { cellWidth: 'auto', minCellWidth: minUraian },
+      2: { cellWidth: uraianW },
       3: { cellWidth: baseCols.sat },
       4: { cellWidth: baseCols.mat },
       5: { cellWidth: baseCols.jasa }
@@ -1225,11 +1288,12 @@ function buildManualPdf(ctx) {
     const matrixTableOpts = {
       margin: { top: 14, bottom: 14, left: matrixMarginX, right: matrixMarginX },
       theme: 'grid',
+      tableLineWidth: 0,
       styles: {
         font: 'helvetica',
         fontSize: usePortraitMatrix ? 6.0 : 6.4,
-        lineColor: [30, 30, 30],
-        lineWidth: 0.2,
+        lineColor: UNIFORM_TABLE_LINE_COLOR,
+        lineWidth: UNIFORM_TABLE_LINE_WIDTH,
         textColor: [15, 15, 15],
         cellPadding: usePortraitMatrix ? 1.05 : 1.2,
         valign: 'middle',
@@ -1239,7 +1303,9 @@ function buildManualPdf(ctx) {
         fillColor: yellow,
         textColor: [15, 15, 15],
         fontStyle: 'bold',
-        fontSize: usePortraitMatrix ? 6.1 : 6.5
+        fontSize: usePortraitMatrix ? 6.1 : 6.5,
+        lineColor: UNIFORM_TABLE_LINE_COLOR,
+        lineWidth: UNIFORM_TABLE_LINE_WIDTH
       },
       columnStyles,
       rowPageBreak: 'avoid',
@@ -1285,19 +1351,36 @@ function buildManualPdf(ctx) {
     }
   });
 
-  return doc;
+  stampManualPageNumbers(doc, { marginRight: 11, bottomOffset: 6.5, fontSize: 8 });
+  return { doc, boqOrientation: matrixOrientation };
 }
 
-export function generatePenetapanPdf({ version = 'myta', record, mitra, khsData, nakerData }) {
+export function generatePenetapanPdf({
+  version = 'myta',
+  boqOrientation = 'auto',
+  record,
+  mitra,
+  khsData,
+  nakerData
+}) {
   const normalizedVersion = String(version || 'myta').toLowerCase() === 'manual' ? 'manual' : 'myta';
   const ctx = buildContext({ record, mitra, khsData, nakerData });
-  const doc = normalizedVersion === 'manual' ? buildManualPdf(ctx) : buildMytaPdf(ctx);
+  let doc;
+  let resolvedBoqOrientation = 'landscape';
+  if (normalizedVersion === 'manual') {
+    const built = buildManualPdf(ctx, { boqOrientation });
+    doc = built.doc;
+    resolvedBoqOrientation = built.boqOrientation;
+  } else {
+    doc = buildMytaPdf(ctx);
+  }
   const arrayBuffer = doc.output('arraybuffer');
   const blob = new Blob([arrayBuffer], { type: 'application/pdf' });
   const filename = buildPenetapanPdfFilename(record, normalizedVersion);
 
   return {
     version: normalizedVersion,
+    boqOrientation: resolvedBoqOrientation,
     filename,
     pageCount: doc.getNumberOfPages(),
     blob,

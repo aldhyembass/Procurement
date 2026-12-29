@@ -132,23 +132,24 @@ function getActionMenuEl() {
 }
 
 function getActionsForStatus(status) {
+  let base;
   if (status === 'Create Pesanan') {
-    return [{ key: 'create', label: 'Create', icon: 'plus' }];
-  }
-  if (status === 'Done') {
-    return [
+    base = [{ key: 'create', label: 'Create', icon: 'plus' }];
+  } else if (status === 'Done') {
+    base = [
       { key: 'edit', label: 'Edit', icon: 'edit' },
       { key: 'view', label: 'View', icon: 'eye' },
       { key: 'generate', label: 'Generate', icon: 'filePdf' }
     ];
-  }
-  if (status === 'Draft Pesanan') {
-    return [
+  } else if (status === 'Draft Pesanan') {
+    base = [
       { key: 'edit', label: 'Edit', icon: 'edit' },
       { key: 'view', label: 'View', icon: 'eye' }
     ];
+  } else {
+    base = [{ key: 'view', label: 'View', icon: 'eye' }];
   }
-  return [{ key: 'view', label: 'View', icon: 'eye' }];
+  return [...base, { key: 'delete', label: 'Delete', icon: 'trash', danger: true }];
 }
 
 function openPesananActionMenu(trigger, item, callbacks) {
@@ -163,7 +164,7 @@ function openPesananActionMenu(trigger, item, callbacks) {
   menu.innerHTML = actions
     .map(
       (act) => `
-        <button type="button" role="menuitem" class="pen-action-menu-item" data-psn-act="${escapeHtml(act.key)}">
+        <button type="button" role="menuitem" class="pen-action-menu-item${act.danger ? ' is-danger' : ''}" data-psn-act="${escapeHtml(act.key)}">
           ${iconSpan(act.icon)}
           <span>${escapeHtml(act.label)}</span>
         </button>
@@ -206,6 +207,14 @@ function openPesananActionMenu(trigger, item, callbacks) {
         callbacks.openViewPesanan?.(item.penetapanId);
       } else if (actKey === 'generate') {
         callbacks.openGeneratePesananPdf?.(item.penetapanId);
+      } else if (actKey === 'delete') {
+        callbacks.onRequestDeleteOspFoJob?.({
+          sourceStage: 'pesanan',
+          penetapanId: item.penetapanId,
+          displayId: item.id,
+          namaPekerjaan: item.namaPekerjaan,
+          mitra: item.mitra
+        });
       }
     });
   });

@@ -226,12 +226,42 @@ function parseWorkbookSheets(workbookXml, relsXml) {
     const attrs = sMatch[1];
     const name = getAttr(attrs, 'name');
     const rid = getAttr(attrs, 'r:id');
+    const state = (getAttr(attrs, 'state') || 'visible').toLowerCase();
+    const hidden = state === 'hidden' || state === 'veryhidden';
     const path = relMap.get(rid);
     if (name && path) {
-      sheets.push({ name, path });
+      sheets.push({ name, path, state, hidden });
     }
   }
   return sheets;
+}
+
+function parseCellRefCoord(ref) {
+  const match = String(ref || '').trim().match(/^([A-Z]+)(\d+)$/i);
+  if (!match) return null;
+  return { col: colRefToIndex(match[1]), rowNum: Number(match[2]) };
+}
+
+function parseMergeCells(sheetXml) {
+  if (!sheetXml) return [];
+  const merges = [];
+  const mcRe = /<mergeCell\b[^>]*ref\s*=\s*(?:"([^"]+)"|'([^']+)')[^>]*\/?>/gi;
+  let m;
+  while ((m = mcRe.exec(sheetXml)) !== null) {
+    const ref = String(m[1] || m[2] || '').trim();
+    const parts = ref.split(':');
+    if (parts.length !== 2) continue;
+    const start = parseCellRefCoord(parts[0]);
+    const end = parseCellRefCoord(parts[1]);
+    if (!start || !end) continue;
+    merges.push({
+      r1: Math.min(start.rowNum, end.rowNum),
+      c1: Math.min(start.col, end.col),
+      r2: Math.max(start.rowNum, end.rowNum),
+      c2: Math.max(start.col, end.col)
+    });
+  }
+  return merges;
 }
 
 function parseWorksheetRows(sheetXml, sharedStrings) {
@@ -278,6 +308,8 @@ function parseWorksheetRows(sheetXml, sharedStrings) {
       } else if (type === 'str') {
         const vm = cBody.match(vRe);
         val = vm ? decodeXmlEntities(vm[1]) : null;
+      } else if (type === 'e') {
+        val = null;
       } else {
         const vm = cBody.match(vRe);
         val = vm ? decodeXmlEntities(vm[1]) : null;
@@ -290,6 +322,10 @@ function parseWorksheetRows(sheetXml, sharedStrings) {
     }
 
     if (hasValue) {
+      // Densify sparse leading/middle holes so array methods never read undefined.
+      for (let k = 0; k < cells.length; k += 1) {
+        if (cells[k] === undefined) cells[k] = '';
+      }
       rows.push({ rowNum, cells });
     }
   }
@@ -723,4 +759,36 @@ export async function parsePidXlsxFile(fileOrBuffer, options = {}) {
       error: err instanceof Error ? err.message : 'Gagal membaca dan mengekstrak file Excel PID (.xlsx).'
     };
   }
+}
+
+export async function readXlsxWorkbook(arrayBuffer) {
+  const { readEntryText } = await unzipEntries(arrayBuffer);
+  const workbookXml = await readEntryText('xl/workbook.xml');
+  const relsXml = await readEntryText('xl/_rels/workbook.xml.rels');
+  if (!workbookXml || !relsXml) {
+    throw new Error('File Excel (.xlsx) tidak memiliki metadata sheet yang valid.');
+  }
+
+  const sharedStringsXml = await readEntryText('xl/sharedStrings.xml');
+  const sharedStrings = parseSharedStrings(sharedStringsXml);
+  const sheetDefs = parseWorkbookSheets(workbookXml, relsXml);
+  if (!sheetDefs.length) {
+    throw new Error('Tidak ditemukan sheet di dalam file Excel (.xlsx).');
+  }
+
+  const sheets = [];
+  for (const sdef of sheetDefs) {
+    const xml = await readEntryText(sdef.path);
+    const rows = xml ? parseWorksheetRows(xml, sharedStrings) : [];
+    const merges = xml ? parseMergeCells(xml) : [];
+    sheets.push({
+      name: sdef.name,
+      path: sdef.path,
+      state: sdef.state || 'visible',
+      hidden: Boolean(sdef.hidden),
+      rows,
+      merges
+    });
+  }
+  return { sheets };
 }
